@@ -8,3 +8,188 @@ export type Arch = 'upper' | 'lower';
 
 export const vertexCount = (m: IndexedMesh) => m.positions.length / 3;
 export const triCount = (m: IndexedMesh) => m.indices.length / 3;
+
+const ekey = (a: number, b: number) => (a < b ? a * 0x100000000 + b : b * 0x100000000 + a);
+
+/** Merge coincident vertices (spatial hash, tolerance mm). */
+function weld(m: IndexedMesh, tol = 1e-5): IndexedMesh {
+  const nv = m.positions.length / 3;
+  const map = new Uint32Array(nv);
+  const grid = new Map<string, number[]>();
+  const out: number[] = [];
+  const inv = 1 / tol;
+  for (let v = 0; v < nv; v++) {
+    const x = m.positions[3 * v], y = m.positions[3 * v + 1], z = m.positions[3 * v + 2];
+    const key = `${Math.round(x * inv)},${Math.round(y * inv)},${Math.round(z * inv)}`;
+    const hit = grid.get(key);
+    if (hit) { map[v] = hit[0]; continue; }
+    const id = out.length / 3;
+    out.push(x, y, z);
+    grid.set(key, [id]);
+    map[v] = id;
+  }
+  const idx = new Uint32Array(m.indices.length);
+  for (let i = 0; i < idx.length; i++) idx[i] = map[m.indices[i]];
+  return { positions: new Float32Array(out), indices: idx };
+}
+
+/** Drop unreferenced vertices and renumber. */
+export function compact(positions: Float32Array, tris: ArrayLike<number>): IndexedMesh {
+  const map = new Int32Array(positions.length / 3).fill(-1);
+  const pos: number[] = [];
+  const idx = new Uint32Array(tris.length);
+  for (let i = 0; i < tris.length; i++) {
+    const v = tris[i];
+    if (map[v] < 0) { map[v] = pos.length / 3; pos.push(positions[3 * v], positions[3 * v + 1], positions[3 * v + 2]); }
+    idx[i] = map[v];
+  }
+  return { positions: new Float32Array(pos), indices: idx };
+}
+
+/** For each undirected edge, the triangles using it. */
+export function edgeTriangles(m: IndexedMesh): Map<number, number[]> {
+  const e = new Map<number, number[]>();
+  const I = m.indices;
+  for (let t = 0; t < I.length / 3; t++) for (let k = 0; k < 3; k++) {
+    const key = ekey(I[3 * t + k], I[3 * t + (k + 1) % 3]);
+    const l = e.get(key);
+    if (l) l.push(t); else e.set(key, [t]);
+  }
+  return e;
+}
+
+/**
+ * Weld duplicates, drop degenerate/duplicate triangles, remove islands smaller than
+ * minIslandRatio × largest component (by triangle count), make winding consistent.
+ */
+export function cleanMesh(input: IndexedMesh, opts: { minIslandRatio?: number } = {}): IndexedMesh {
+  const ratio = opts.minIslandRatio ?? 0.02;
+  const m = weld(input);
+  const P = m.positions;
+  const kept: number[] = [];
+  const seen = new Set<string>();
+  for (let t = 0; t < m.indices.length / 3; t++) {
+    const a = m.indices[3 * t], b = m.indices[3 * t + 1], c = m.indices[3 * t + 2];
+    if (a === b || b === c || a === c) continue;
+    const ux = P[3 * b] - P[3 * a], uy = P[3 * b + 1] - P[3 * a + 1], uz = P[3 * b + 2] - P[3 * a + 2];
+    const vx = P[3 * c] - P[3 * a], vy = P[3 * c + 1] - P[3 * a + 1], vz = P[3 * c + 2] - P[3 * a + 2];
+    if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) < 1e-12) continue;
+    const key = [a, b, c].sort((x, y) => x - y).join(',');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    kept.push(a, b, c);
+  }
+  const tri = new Uint32Array(kept);
+  const nt = tri.length / 3;
+  const edges = edgeTriangles({ positions: P, indices: tri });
+  // components + orientation via BFS
+  const comp = new Int32Array(nt).fill(-1);
+  const sizes: number[] = [];
+  for (let s = 0; s < nt; s++) {
+    if (comp[s] >= 0) continue;
+    const id = sizes.length;
+    let size = 0;
+    const stack = [s];
+    comp[s] = id;
+    while (stack.length) {
+      const t = stack.pop()!;
+      size++;
+      for (let k = 0; k < 3; k++) {
+        const a = tri[3 * t + k], b = tri[3 * t + (k + 1) % 3];
+        const nb = edges.get(ekey(a, b))!;
+        if (nb.length !== 2) continue;
+        const u = nb[0] === t ? nb[1] : nb[0];
+        if (comp[u] >= 0) continue;
+        comp[u] = id;
+        // neighbour must traverse edge b->a; if it has a->b, flip it
+        for (let j = 0; j < 3; j++) {
+          if (tri[3 * u + j] === a && tri[3 * u + (j + 1) % 3] === b) {
+            const tmp = tri[3 * u + 1]; tri[3 * u + 1] = tri[3 * u + 2]; tri[3 * u + 2] = tmp;
+            break;
+          }
+        }
+        stack.push(u);
+      }
+    }
+    sizes.push(size);
+  }
+  const maxSize = Math.max(0, ...sizes);
+  const out: number[] = [];
+  for (let t = 0; t < nt; t++) if (sizes[comp[t]] >= ratio * maxSize) out.push(tri[3 * t], tri[3 * t + 1], tri[3 * t + 2]);
+  return compact(P, out);
+}
+
+/** Boundary loops as ordered vertex index arrays, longest first. */
+export function boundaryLoops(m: IndexedMesh): Uint32Array[] {
+  const I = m.indices;
+  const directed = new Set<number>();
+  for (let t = 0; t < I.length / 3; t++) for (let k = 0; k < 3; k++) {
+    directed.add(I[3 * t + k] * 0x100000000 + I[3 * t + (k + 1) % 3]);
+  }
+  // boundary half-edge a->b exists where b->a doesn't
+  const next = new Map<number, number>();
+  for (const key of directed) {
+    const a = Math.floor(key / 0x100000000), b = key % 0x100000000;
+    if (!directed.has(b * 0x100000000 + a)) next.set(a, b);
+  }
+  const loops: Uint32Array[] = [];
+  const used = new Set<number>();
+  for (const start of next.keys()) {
+    if (used.has(start)) continue;
+    const loop: number[] = [];
+    let v = start;
+    while (!used.has(v) && next.has(v)) { used.add(v); loop.push(v); v = next.get(v)!; }
+    if (v === start && loop.length >= 3) loops.push(new Uint32Array(loop));
+  }
+  return loops.sort((a, b) => b.length - a.length);
+}
+
+export function vertexAdjacency(m: IndexedMesh): Uint32Array[] {
+  const nv = m.positions.length / 3;
+  const sets: Set<number>[] = Array.from({ length: nv }, () => new Set());
+  const I = m.indices;
+  for (let t = 0; t < I.length / 3; t++) for (let k = 0; k < 3; k++) {
+    const a = I[3 * t + k], b = I[3 * t + (k + 1) % 3];
+    sets[a].add(b); sets[b].add(a);
+  }
+  return sets.map((s) => Uint32Array.from(s));
+}
+
+export function mat4(cols: number[]): Mat4 { return { m: Float64Array.from(cols) }; }
+export const IDENTITY: Mat4 = mat4([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+
+export function mulMat4(a: Mat4, b: Mat4): Mat4 {
+  const r = new Float64Array(16);
+  for (let c = 0; c < 4; c++) for (let rr = 0; rr < 4; rr++) {
+    let s = 0;
+    for (let k = 0; k < 4; k++) s += a.m[k * 4 + rr] * b.m[c * 4 + k];
+    r[c * 4 + rr] = s;
+  }
+  return { m: r };
+}
+
+export function transformPoint(T: Mat4, p: ArrayLike<number>): Vec3 {
+  const m = T.m;
+  return [
+    m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12],
+    m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+    m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14],
+  ];
+}
+
+export function applyMat4(m: IndexedMesh, T: Mat4): IndexedMesh {
+  const p = new Float32Array(m.positions.length);
+  for (let i = 0; i < p.length; i += 3) {
+    const q = transformPoint(T, [m.positions[i], m.positions[i + 1], m.positions[i + 2]]);
+    p[i] = q[0]; p[i + 1] = q[1]; p[i + 2] = q[2];
+  }
+  return { positions: p, indices: m.indices };
+}
+
+export function bbox(m: IndexedMesh): { min: Vec3; max: Vec3 } {
+  const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < m.positions.length; i += 3) for (let k = 0; k < 3; k++) {
+    min[k] = Math.min(min[k], m.positions[i + k]); max[k] = Math.max(max[k], m.positions[i + k]);
+  }
+  return { min, max };
+}
