@@ -2,6 +2,8 @@ import { defineConfig } from 'vitest/config';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  // GitHub Pages serves the app under /<repo>/
+  base: process.env.PAGES_BASE ?? '/',
   worker: { format: 'es' },
   optimizeDeps: { exclude: ['manifold-3d'] },
   plugins: [
