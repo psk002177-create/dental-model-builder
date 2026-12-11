@@ -1,0 +1,42 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { buildModels, defaultParams } from '../../src/geom/pipeline';
+import { getManifold, toManifold, validateForPrint } from '../../src/geom/manifold';
+import { fitOcclusalFrame, toFrame } from '../../src/geom/frame';
+import { SurfaceQuery } from '../../src/geom/bvh';
+import { transformPoint, type Arch, type IndexedMesh } from '../../src/geom/mesh';
+import { synthArch } from '../fixtures/synth';
+import { geodesicFromBoundary } from '../../src/geom/trim';
+
+const up = synthArch({ arch: 'upper' }), lo = synthArch({ arch: 'lower' });
+let out: Record<Arch, IndexedMesh>;
+const steps: string[] = [];
+
+beforeAll(async () => {
+  await getManifold();
+  const p = defaultParams(up, lo);
+  out = await buildModels(up, lo, p, (s) => steps.push(s));
+});
+
+describe('pipeline', () => {
+  it('end to end on synthetic arches', () => {
+    expect(validateForPrint(toManifold(out.upper)).ok).toBe(true);
+    expect(validateForPrint(toManifold(out.lower)).ok).toBe(true);
+    expect(steps.length).toBeGreaterThan(3);
+  });
+
+  it('occlusion preserved', () => {
+    const T = toFrame(fitOcclusalFrame(up, lo));
+    for (const [arch, src] of [['upper', up], ['lower', lo]] as const) {
+      const q = new SurfaceQuery(out[arch]);
+      let checked = 0;
+      const g = geodesicFromBoundary(src);
+      for (let v = 0; v < src.positions.length / 3; v += 7) {
+        const p = src.positions.subarray(3 * v, 3 * v + 3);
+        if (Math.abs(transformPoint(T, p)[2]) > 1 || g[v] < 1.5) continue; // teeth inside the trim line only
+        expect(q.closest(p)!.distance).toBeLessThan(1e-4);
+        checked++;
+      }
+      expect(checked).toBeGreaterThan(100);
+    }
+  });
+});
