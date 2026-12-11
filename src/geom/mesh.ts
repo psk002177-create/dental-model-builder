@@ -193,3 +193,26 @@ export function bbox(m: IndexedMesh): { min: Vec3; max: Vec3 } {
   }
   return { min, max };
 }
+
+/** Signed volume (mm³); positive when triangles wind outward. */
+export function signedVolume(m: IndexedMesh): number {
+  const P = m.positions, I = m.indices;
+  let v = 0;
+  for (let t = 0; t < I.length / 3; t++) {
+    const a = 3 * I[3 * t], b = 3 * I[3 * t + 1], c = 3 * I[3 * t + 2];
+    v += P[a] * (P[b + 1] * P[c + 2] - P[b + 2] * P[c + 1])
+      - P[a + 1] * (P[b] * P[c + 2] - P[b + 2] * P[c])
+      + P[a + 2] * (P[b] * P[c + 1] - P[b + 1] * P[c]);
+  }
+  return v / 6;
+}
+
+export function flipWinding(m: IndexedMesh): IndexedMesh {
+  const idx = m.indices.slice();
+  for (let t = 0; t < idx.length; t += 3) { const x = idx[t + 1]; idx[t + 1] = idx[t + 2]; idx[t + 2] = x; }
+  return { positions: m.positions, indices: idx };
+}
+
+/** min/max without spreading into call arguments (spreads overflow the stack on large scans). */
+export function minOf(a: ArrayLike<number>): number { let m = Infinity; for (let i = 0; i < a.length; i++) if (a[i] < m) m = a[i]; return m; }
+export function maxOf(a: ArrayLike<number>): number { let m = -Infinity; for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i]; return m; }

@@ -2,7 +2,7 @@ import { DoubleSide, Ray, Vector3 } from 'three';
 import { SurfaceQuery } from './bvh';
 import { fromFrame, toFrame } from './frame';
 import { fromManifold, lib, type Manifold } from './manifold';
-import { transformPoint, type Arch, type Frame, type IndexedMesh, type Vec3 } from './mesh';
+import { minOf, maxOf, transformPoint, type Arch, type Frame, type IndexedMesh, type Vec3 } from './mesh';
 
 export interface HollowParams { wall: number; ventCount: number; ventDia: number }
 export const DEFAULT_HOLLOW: HollowParams = { wall: 2, ventCount: 2, ventDia: 2 };
@@ -21,24 +21,45 @@ function inFrame(solid: Manifold, frame: Frame, arch: Arch): FrameModel {
   return arch === 'lower' ? { mesh, floorZ: mn, up: 1 } : { mesh, floorZ: mx, up: -1 };
 }
 
-/** Vent positions: through the distal (most posterior) end on the left and right, ventDia above the floor. */
+/**
+ * Vent positions: one per side (left/right), through the buccal (outer side) wall in the posterior region,
+ * 6mm in front of that side's distal end, ventDia above the floor. Axis points inward (toward the midline).
+ */
 export function ventPlacements(solid: Manifold, frame: Frame, arch: Arch, p: HollowParams): { center: Vec3; axis: Vec3 }[] {
   const { mesh, floorZ, up } = inFrame(solid, frame, arch);
   const F = fromFrame(frame);
+  const floor: Vec3[] = [];
+  for (let v = 0; v < mesh.positions.length / 3; v++) {
+    const q = mesh.positions.subarray(3 * v, 3 * v + 3);
+    if (Math.abs(q[2] - floorZ) < 1e-3) floor.push([q[0], q[1], q[2]]);
+  }
+  if (!floor.length) return [];
+  const xs = floor.map((q) => q[0]);
+  const xc = (minOf(xs) + maxOf(xs)) / 2;
   const out: { center: Vec3; axis: Vec3 }[] = [];
   for (const side of [-1, 1].slice(0, Math.min(2, p.ventCount))) {
-    const pts: Vec3[] = [];
-    for (let v = 0; v < mesh.positions.length / 3; v++) {
-      const q = mesh.positions.subarray(3 * v, 3 * v + 3);
-      if (Math.abs(q[2] - floorZ) < 1e-3 && q[0] * side > 0) pts.push([q[0], q[1], q[2]]);
-    }
+    const pts = floor.filter((q) => (q[0] - xc) * side > 0);
     if (!pts.length) continue;
-    const ymin = Math.min(...pts.map((q) => q[1]));
-    const near = pts.filter((q) => q[1] < ymin + 3);
-    const xc = near.reduce((s, q) => s + q[0], 0) / near.length;
-    out.push({ center: transformPoint(F, [xc, ymin, floorZ + up * p.ventDia]), axis: frame.y });
+    const yEnd = minOf(pts.map((q) => q[1]));
+    let band = pts.filter((q) => Math.abs(q[1] - (yEnd + 6)) < 1);
+    if (!band.length) band = pts;
+    const outer = band.reduce((a, q) => ((q[0] - xc) * side > (a[0] - xc) * side ? q : a));
+    const axis: Vec3 = [-side * frame.x[0], -side * frame.x[1], -side * frame.x[2]];
+    out.push({ center: transformPoint(F, [outer[0], outer[1], floorZ + up * p.ventDia]), axis });
   }
   return out;
+}
+
+/** Cylinders that cut the vents (world coordinates), or null when there are none. */
+export function ventCutter(solid: Manifold, frame: Frame, arch: Arch, p: HollowParams): Manifold | null {
+  const { Manifold } = lib();
+  const T = toFrame(frame);
+  const len = 2 * p.wall + 4;
+  const cyls = ventPlacements(solid, frame, arch, p).map((v) => {
+    const c = transformPoint(T, v.center);
+    return Manifold.cylinder(len, p.ventDia / 2, p.ventDia / 2, 24, true).rotate([0, 90, 0]).translate(c);
+  });
+  return cyls.length ? Manifold.union(cyls).transform(mat(fromFrame(frame))) : null;
 }
 
 /**
@@ -95,13 +116,7 @@ export function hollowOpenBottom(solid: Manifold, frame: Frame, arch: Arch, p: H
   const zHi = up === 1 ? z1 + GRID : floorZ + BELOW + GRID;
   const cavity = Manifold.levelSet(sdf as never, { min: [x0 - GRID, y0 - GRID, zLo], max: [x1 + GRID, y1 + GRID, zHi] }, GRID, p.wall);
 
-  let cut = cavity;
-  const F = fromFrame(frame), T = toFrame(frame);
-  for (const v of ventPlacements(solid, frame, arch, p)) {
-    const c = transformPoint(T, v.center);
-    const len = 2 * p.wall + 4;
-    const cyl = Manifold.cylinder(len, p.ventDia / 2, p.ventDia / 2, 24, true).rotate([90, 0, 0]).translate(c);
-    cut = cut.add(cyl);
-  }
-  return solid.subtract(cut.transform(mat(F)));
+  const vents = ventCutter(solid, frame, arch, p);
+  const hollowed = solid.subtract(cavity.transform(mat(fromFrame(frame))));
+  return vents ? hollowed.subtract(vents) : hollowed;
 }

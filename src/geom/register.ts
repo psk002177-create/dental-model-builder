@@ -1,6 +1,6 @@
 import { SurfaceQuery } from './bvh';
 import { symEigen, solve } from './linalg';
-import { IDENTITY, mat4, mulMat4, transformPoint, type IndexedMesh, type Mat4, type Vec3 } from './mesh';
+import { applyMat4, IDENTITY, mat4, mulMat4, transformPoint, type IndexedMesh, type Mat4, type Vec3 } from './mesh';
 
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -23,7 +23,7 @@ function vertexAreas(m: IndexedMesh): Float64Array {
  * Whether lower is already in occlusion with upper.
  * minGap: smallest signed distance of lower vertices to the upper surface (negative = penetration).
  * overlapArea: lower surface area (mm²) lying behind the upper surface.
- * inOcclusion: minGap ≤ 3mm and overlapArea ≤ 5% of the lower area within 2mm of upper.
+ * inOcclusion: closest approach between 1.5mm penetration and a 3mm gap. Overlap is reported, never corrected.
  */
 export function occlusionStatus(upper: IndexedMesh, lower: IndexedMesh): { inOcclusion: boolean; minGap: number; overlapArea: number } {
   const q = new SurfaceQuery(upper);
@@ -39,7 +39,8 @@ export function occlusionStatus(upper: IndexedMesh, lower: IndexedMesh): { inOcc
     if (signed < 0) overlap += areas[v];
     if (signed < 2) near += areas[v];
   }
-  return { inOcclusion: minGap <= 3 && overlap <= 0.05 * near, minGap, overlapArea: overlap };
+  void near;
+  return { inOcclusion: minGap <= 3 && minGap >= -1.5, minGap, overlapArea: overlap };
 }
 
 /** Least-squares rigid transform mapping src → dst (Horn quaternion method). ≥3 points. */
@@ -125,4 +126,18 @@ export function icp(moving: IndexedMesh, fixed: IndexedMesh, init: Mat4 = IDENTI
     if (Math.hypot(...x) < 1e-9) break;
   }
   return { T, rms };
+}
+
+/**
+ * Two-stage alignment with a bite scan. Stage 1 moves the bite onto the upper arch (3 picked pairs → Kabsch → ICP).
+ * Stage 2 moves the lower arch onto the aligned bite (3 picked pairs → Kabsch → ICP). The upper arch never moves.
+ */
+export function alignWithBite(lower: IndexedMesh, bite: IndexedMesh,
+  picks: { upper: Vec3[]; biteForUpper: Vec3[]; lower: Vec3[]; biteForLower: Vec3[] }, upper: IndexedMesh,
+): { bite: IndexedMesh; lower: IndexedMesh; rms: number } {
+  const r1 = icp(bite, upper, kabsch(picks.biteForUpper, picks.upper), { maxDist: 0.5 });
+  const biteAligned = applyMat4(bite, r1.T);
+  const biteLowerPicks = picks.biteForLower.map((p) => transformPoint(r1.T, p));
+  const r2 = icp(lower, biteAligned, kabsch(picks.lower, biteLowerPicks), { maxDist: 0.5 });
+  return { bite: biteAligned, lower: applyMat4(lower, r2.T), rms: Math.max(r1.rms, r2.rms) };
 }

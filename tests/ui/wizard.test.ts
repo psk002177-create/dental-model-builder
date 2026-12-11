@@ -25,3 +25,25 @@ it('wizard defaults reach export', async () => {
   expect(dl.length).toBe(2);
   dl.forEach((b) => expect(b.disabled).toBe(false));
 }, 120000);
+
+it('changing an earlier step drops the built models so export rebuilds', async () => {
+  const root = document.createElement('div');
+  document.body.appendChild(root);
+  const app = createApp(root, { backend: new InlineBackend() });
+  await app.addFiles([
+    { name: 'UpperJaw.stl', buffer: writeBinaryStl(synthArch({ arch: 'upper' })) },
+    { name: 'LowerJaw.stl', buffer: writeBinaryStl(synthArch({ arch: 'lower' })) },
+  ]);
+  for (let i = 0; i < 5; i++) await app.next();
+  await app.whenIdle();
+  expect(app.state.result).not.toBeNull();
+  await app.prev(); await app.prev(); await app.prev();
+  expect(app.step).toBe(2);
+  const nums = root.querySelectorAll<HTMLInputElement>('input[type=number]');
+  const lowerHeight = nums[nums.length - 1];
+  lowerHeight.value = '25';
+  lowerHeight.dispatchEvent(new Event('change'));
+  await app.whenIdle();
+  expect(app.state.height.lower.value).toBe(25);
+  expect(app.state.result).toBeNull();
+}, 120000);

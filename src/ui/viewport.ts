@@ -49,6 +49,12 @@ export class Viewport implements ViewportLike {
 
   setMesh(id: string, m: IndexedMesh | null, color = 0xdddddd, opacity = 1) {
     const old = this.meshes.get(id);
+    // same scan already shown: keep its GPU buffers and BVH (rebuilding costs ~0.5s per 1M triangles)
+    if (old && m && old.userData.src === m) {
+      const mat = old.material as MeshStandardMaterial;
+      mat.color.setHex(color); mat.opacity = opacity; mat.transparent = opacity < 1;
+      return;
+    }
     if (old) { this.scene.remove(old); old.geometry.dispose(); this.meshes.delete(id); }
     if (!m) return;
     const g = new BufferGeometry();
@@ -59,6 +65,7 @@ export class Viewport implements ViewportLike {
     const mat = new MeshStandardMaterial({ color, roughness: 0.65, side: DoubleSide, transparent: opacity < 1, opacity, clippingPlanes: this.clip });
     const mesh = new Mesh(g, mat);
     mesh.userData.id = id;
+    mesh.userData.src = m;
     this.meshes.set(id, mesh);
     this.scene.add(mesh);
   }

@@ -13,7 +13,8 @@ export interface AppState {
   /** lower (and bite) after registration; null = use the loaded mesh as is */
   aligned: { lower: IndexedMesh | null; bite: IndexedMesh | null };
   occlusion: { inOcclusion: boolean; minGap: number; overlapArea: number } | null;
-  picks: { a: Vec3[]; b: Vec3[] };
+  /** points picked for alignment, in pick-sequence order */
+  picks: Vec3[];
   alignMsg: string;
   frameBase: Frame | null;
   tilt: { roll: number; pitch: number };
@@ -30,7 +31,7 @@ export interface AppState {
 export function initialState(): AppState {
   const trim = (): TrimState => ({ mode: 'auto', inset: 1, line: null, points: [] });
   return {
-    files: [], aligned: { lower: null, bite: null }, occlusion: null, picks: { a: [], b: [] }, alignMsg: '',
+    files: [], aligned: { lower: null, bite: null }, occlusion: null, picks: [], alignMsg: '',
     frameBase: null, tilt: { roll: 0, pitch: 0 },
     trim: { upper: trim(), lower: trim() },
     height: { upper: { auto: true, value: 20 }, lower: { auto: true, value: 20 } },

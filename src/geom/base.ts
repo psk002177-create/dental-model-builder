@@ -1,6 +1,6 @@
 import { ShapeUtils, Vector2 } from 'three';
 import { fromFrame, toFrame } from './frame';
-import { boundaryLoops, transformPoint, type Arch, type Frame, type IndexedMesh } from './mesh';
+import { boundaryLoops, flipWinding, signedVolume, transformPoint, type Arch, type Frame, type IndexedMesh } from './mesh';
 
 export const DEFAULT_MIN_BASE = 3;
 export const DEFAULT_MIN_HEIGHT = 15;
@@ -93,6 +93,7 @@ function resample(pts: P2[], m: number): { poly: P2[]; param: number[] } {
  * until it is a simple polygon. Walls zip the trim loop to the floor outline by matching arc length.
  * Extra small boundary loops (scan holes) are fan-filled.
  * Original vertices keep their indices and exact positions; floor vertices are appended in outline order.
+ * If the scan's faces were inverted the closed solid comes out inside-out; it is then flipped as a whole.
  */
 export function extrudeToBase(cut: IndexedMesh, frame: Frame, arch: Arch, heightMm: number): IndexedMesh {
   const loops = boundaryLoops(cut);
@@ -139,5 +140,6 @@ export function extrudeToBase(cut: IndexedMesh, frame: Frame, arch: Arch, height
     pos.push(...c);
     for (let k = 0; k < hole.length; k++) idx.push(hole[(k + 1) % hole.length], hole[k], ci);
   }
-  return { positions: new Float32Array(pos), indices: new Uint32Array(idx) };
+  const solid = { positions: new Float32Array(pos), indices: new Uint32Array(idx) };
+  return signedVolume(solid) < 0 ? flipWinding(solid) : solid;
 }

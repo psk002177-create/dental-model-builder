@@ -2,7 +2,7 @@ import { applyMat4, type Arch, type Frame, type IndexedMesh, type Vec3 } from '.
 import type { Role } from '../geom/roles';
 import type { Backend } from './backend';
 import { el } from './app';
-import { biteMesh, lowerMesh, upperMesh, type AppState } from './state';
+import { biteMesh, byRole as byRoleRaw, lowerMesh, upperMesh, type AppState } from './state';
 import { S } from './strings.ko';
 import type { ViewportLike } from './viewport-types';
 
@@ -21,6 +21,21 @@ export interface Step {
   enter?(c: Ctx): Promise<void>;
   leave?(c: Ctx): void;
   addFiles?(c: Ctx, files: { name: string; buffer: ArrayBuffer }[]): Promise<void>;
+}
+
+/** Anything that changes the geometry input drops the built models. */
+function invalidate(c: Ctx) { c.state.result = null; }
+
+/** New files or roles: everything derived from the scans starts over. */
+function resetDerived(c: Ctx) {
+  const s = c.state;
+  invalidate(c);
+  s.aligned = { lower: null, bite: null };
+  s.occlusion = null;
+  s.alignMsg = '';
+  s.picks = [];
+  s.frameBase = null;
+  for (const a of ['upper', 'lower'] as const) { s.trim[a].line = null; s.trim[a].points = []; s.height[a].auto = true; }
 }
 
 const COLOR = { upper: 0xeadbc8, lower: 0xc8d6ea, bite: 0x9fcf9f, line: 0xff7a00, pick: 0x0077ff, bad: 0xff0000 };
@@ -75,7 +90,7 @@ const load: Step = {
         const r = sel.value === 'none' ? null : (sel.value as Role);
         if (r) c.state.files.forEach((g) => { if (g.role === r) g.role = null; });
         f.role = r;
-        c.state.aligned = { lower: null, bite: null };
+        resetDerived(c);
         showScans(c, { bite: true });
         c.refresh();
       };
@@ -94,6 +109,7 @@ const load: Step = {
       if (role && c.state.files.some((g) => g.role === role)) role = null;
       c.state.files.push({ name: f.name, mesh, role });
     }
+    resetDerived(c);
     c.setStatus('');
     showScans(c, { bite: true });
     c.viewport.fit();
@@ -102,6 +118,13 @@ const load: Step = {
 };
 
 // ---------- 2 교합 ----------
+/** Which scan each pick goes on. With a bite: upper×3, bite×3 (bite→upper), then lower×3, bite×3 (lower→bite). */
+function pickSequence(s: AppState): string[] {
+  const r = (id: string) => [id, id, id];
+  return biteMesh(s) ? [...r('upper'), ...r('bite'), ...r('lower'), ...r('bite')] : [...r('lower'), ...r('upper')];
+}
+const scanName = (id: string) => (id === 'bite' ? S.load.role.bite : id === 'upper' ? S.arch.upper : S.arch.lower);
+
 const occlusion: Step = {
   async enter(c) {
     const s = c.state;
@@ -110,16 +133,14 @@ const occlusion: Step = {
     c.setStatus(S.occlusion.checking);
     s.occlusion = await c.backend.call('occlusionStatus', upperMesh(s)!, lowerMesh(s)!);
     c.setStatus('');
-    s.picks = { a: [], b: [] };
+    s.picks = [];
     c.viewport.interaction = {
       click: (hit) => {
         if (s.occlusion?.inOcclusion) return;
-        const t = pickTargets(s);
-        const list = s.picks.a.length < 3 ? s.picks.a : s.picks.b;
-        const want = s.picks.a.length < 3 ? t.a : t.b;
-        if (hit.id !== want || list.length >= 3) return;
-        list.push(hit.point);
-        c.viewport.setPoints('picks', [...s.picks.a, ...s.picks.b], COLOR.pick, 0.6);
+        const seq = pickSequence(s);
+        if (s.picks.length >= seq.length || hit.id !== seq[s.picks.length]) return;
+        s.picks.push(hit.point);
+        c.viewport.setPoints('picks', s.picks, COLOR.pick, 0.6);
         c.refresh();
       },
     };
@@ -132,16 +153,14 @@ const occlusion: Step = {
     if (s.occlusion.inOcclusion) {
       out.append(el('p', {}, S.occlusion.ok));
     } else {
-      const t = pickTargets(s);
+      const seq = pickSequence(s);
       out.append(el('p', {}, S.occlusion.notOk));
-      const n = s.picks.a.length < 3 ? s.picks.a.length + 1 : s.picks.b.length + 1;
-      const name = (id: string) => (id === 'bite' ? S.load.role.bite : id === 'upper' ? S.arch.upper : S.arch.lower);
-      if (s.picks.b.length < 3) out.append(el('p', { class: 'hint' }, S.occlusion.pickOn(n, name(s.picks.a.length < 3 ? t.a : t.b))));
+      if (s.picks.length < seq.length) out.append(el('p', { class: 'hint' }, S.occlusion.pickOn((s.picks.length % 3) + 1, scanName(seq[s.picks.length]))));
       const go = el('button', { class: 'primary' }, S.occlusion.align);
-      go.disabled = s.picks.a.length < 3 || s.picks.b.length < 3;
+      go.disabled = s.picks.length < seq.length;
       go.onclick = () => c.run(() => align(c));
       const reset = el('button', {}, S.occlusion.reset);
-      reset.onclick = () => { s.picks = { a: [], b: [] }; s.alignMsg = ''; c.viewport.setPoints('picks', [], 0); c.refresh(); };
+      reset.onclick = () => { s.picks = []; s.alignMsg = ''; c.viewport.setPoints('picks', [], 0); c.refresh(); };
       out.append(el('div', { class: 'row' }, go, reset));
       if (s.alignMsg) out.append(el('p', {}, s.alignMsg));
     }
@@ -160,23 +179,26 @@ const occlusion: Step = {
   canNext: (c) => !!c.state.occlusion && (c.state.occlusion.inOcclusion || !!c.state.alignMsg),
 };
 
-/** With a bite scan: first lower→bite (a = lower, b = bite). Without: lower→upper by 3 corresponding points. */
-function pickTargets(s: AppState) { return biteMesh(s) ? { a: 'lower', b: 'bite' } : { a: 'lower', b: 'upper' }; }
-
 async function align(c: Ctx) {
   const s = c.state;
-  const lower = lowerMesh(s)!;
-  const T0 = await c.backend.call('kabsch', s.picks.a, s.picks.b);
-  let T = T0, rms = 0;
-  const bite = biteMesh(s);
+  const lower = byRoleRaw(s, 'lower')!;
+  const bite = byRoleRaw(s, 'bite');
+  const P = s.picks;
   if (bite) {
-    const r = await c.backend.call('icp', lower, bite, T0, {});
-    T = r.T; rms = r.rms;
+    const r = await c.backend.call('alignWithBite', lower, bite,
+      { upper: P.slice(0, 3), biteForUpper: P.slice(3, 6), lower: P.slice(6, 9), biteForLower: P.slice(9, 12) }, upperMesh(s)!);
+    s.aligned = { lower: r.lower, bite: r.bite };
+    s.alignMsg = S.occlusion.aligned(r.rms);
+  } else {
+    const T = await c.backend.call('kabsch', P.slice(0, 3), P.slice(3, 6));
+    s.aligned = { lower: applyMat4(lowerMesh(s)!, T), bite: null };
+    s.alignMsg = S.occlusion.aligned(0);
   }
-  s.aligned.lower = applyMat4(lower, T);
-  s.alignMsg = S.occlusion.aligned(rms);
-  s.occlusion = { ...(await c.backend.call('occlusionStatus', upperMesh(s)!, s.aligned.lower)), inOcclusion: false };
-  s.picks = { a: [], b: [] };
+  invalidate(c);
+  for (const a of ['upper', 'lower'] as const) { s.trim[a].line = null; s.trim[a].points = []; }
+  s.frameBase = null;
+  s.occlusion = { ...(await c.backend.call('occlusionStatus', upperMesh(s)!, lowerMesh(s)!)), inOcclusion: false };
+  s.picks = [];
   c.viewport.setPoints('picks', [], 0);
   showScans(c, { bite: !!bite });
 }
@@ -201,6 +223,7 @@ function drawTrim(c: Ctx, a: Arch) {
 }
 
 async function updateTrim(c: Ctx, a: Arch) {
+  invalidate(c);
   const s = c.state, t = s.trim[a], m = archMesh(s, a);
   if (t.mode === 'auto') t.line = await c.backend.call('autoTrimLine', m, t.inset);
   else if (t.points.length >= 3) t.line = await c.backend.call('pathFromControlPoints', m, t.points);
@@ -210,6 +233,7 @@ async function updateTrim(c: Ctx, a: Arch) {
 }
 
 async function updateHeight(c: Ctx, a: Arch) {
+  invalidate(c);
   const s = c.state, t = s.trim[a];
   if (!s.height[a].auto || !t.line) return;
   const f = await frameOf(c);
@@ -293,7 +317,7 @@ const base: Step = {
         out.append(el('p', { class: 'hint' }, S.base.manualHelp), fromAuto);
       }
       const h = s.height[a];
-      out.append(numberField(`${S.arch[a]} ${S.base.height}`, h.value, 0.5, 8, 40, (v) => { h.value = v; h.auto = false; c.refresh(); }));
+      out.append(numberField(`${S.arch[a]} ${S.base.height}`, h.value, 0.5, 8, 40, (v) => { h.value = v; h.auto = false; invalidate(c); c.refresh(); }));
       const reset = el('button', {}, S.base.autoHeight);
       reset.disabled = h.auto;
       reset.onclick = () => { h.auto = true; void c.run(() => updateHeight(c, a)); };

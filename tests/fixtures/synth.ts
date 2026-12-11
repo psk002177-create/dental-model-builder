@@ -10,6 +10,8 @@ export interface SynthOpts {
   depth?: number;
   /** add a buccal undercut wrinkle near the bottom edge */
   undercut?: boolean;
+  /** cut the distal ends shorter by this arc length (mm), per side (left = -x) */
+  shortenMm?: { left?: number; right?: number };
 }
 
 /**
@@ -25,8 +27,8 @@ export function synthArch(o: SynthOpts): IndexedMesh {
   const nT = Math.max(12, Math.round(Math.sqrt(tris / 2 / 3.3)));
   const nS = Math.max(24, Math.round(tris / 2 / nT));
   const w = 8;
-  const th0 = -Math.PI / 2 * 1.1;
-  const th1 = Math.PI / 2 * 1.1;
+  const th0 = -Math.PI / 2 * 1.1 + (o.shortenMm?.left ?? 0) / R;
+  const th1 = Math.PI / 2 * 1.1 - (o.shortenMm?.right ?? 0) / R;
   const pos: number[] = [];
   for (let i = 0; i <= nS; i++) {
     const s = i / nS;

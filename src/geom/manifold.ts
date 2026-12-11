@@ -1,6 +1,6 @@
 import Module from 'manifold-3d';
 import type { Manifold, ManifoldToplevel } from 'manifold-3d';
-import type { IndexedMesh, Vec3 } from './mesh';
+import { maxOf, type IndexedMesh, type Vec3 } from './mesh';
 
 export type { Manifold, ManifoldToplevel };
 
@@ -65,8 +65,18 @@ export function fromManifold(x: Manifold): IndexedMesh {
   return { positions, indices: new Uint32Array(mesh.triVerts) };
 }
 
-/** Printable = valid manifold, non-empty, positive volume. */
+/** Printable = valid manifold, non-empty, positive volume, one connected piece. Problems = centres of stray pieces. */
 export function validateForPrint(x: Manifold): { ok: boolean; problems: Vec3[] } {
   if (x.status() !== 'NoError' || x.isEmpty() || x.volume() <= 0) return { ok: false, problems: [] };
+  const parts = x.decompose();
+  if (parts.length > 1) {
+    const vols = parts.map((p) => p.volume());
+    const main = vols.indexOf(maxOf(vols));
+    const problems = parts.filter((_, i) => i !== main).map((p) => {
+      const b = p.boundingBox();
+      return [0, 1, 2].map((k) => (b.min[k] + b.max[k]) / 2) as Vec3;
+    });
+    return { ok: false, problems };
+  }
   return { ok: true, problems: [] };
 }
