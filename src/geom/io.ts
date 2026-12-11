@@ -61,3 +61,30 @@ export function writeBinaryStl(mesh: IndexedMesh): ArrayBuffer {
   }
   return buf;
 }
+
+/** Binary little-endian PLY (positions + triangle faces). */
+export function writePly(mesh: IndexedMesh): ArrayBuffer {
+  const nv = mesh.positions.length / 3, nt = mesh.indices.length / 3;
+  const header = new TextEncoder().encode(
+    `ply\nformat binary_little_endian 1.0\nelement vertex ${nv}\nproperty float x\nproperty float y\nproperty float z\n` +
+    `element face ${nt}\nproperty list uchar int vertex_indices\nend_header\n`);
+  const buf = new ArrayBuffer(header.length + nv * 12 + nt * 13);
+  new Uint8Array(buf).set(header);
+  const dv = new DataView(buf);
+  let o = header.length;
+  for (let i = 0; i < nv * 3; i++) { dv.setFloat32(o, mesh.positions[i], true); o += 4; }
+  for (let t = 0; t < nt; t++) {
+    dv.setUint8(o, 3); o += 1;
+    for (let k = 0; k < 3; k++) { dv.setInt32(o, mesh.indices[3 * t + k], true); o += 4; }
+  }
+  return buf;
+}
+
+/** Wavefront OBJ text (1-based indices). */
+export function writeObj(mesh: IndexedMesh): ArrayBuffer {
+  const lines: string[] = [];
+  const P = mesh.positions, I = mesh.indices;
+  for (let i = 0; i < P.length; i += 3) lines.push(`v ${P[i]} ${P[i + 1]} ${P[i + 2]}`);
+  for (let t = 0; t < I.length; t += 3) lines.push(`f ${I[t] + 1} ${I[t + 1] + 1} ${I[t + 2] + 1}`);
+  return new TextEncoder().encode(lines.join('\n') + '\n').buffer as ArrayBuffer;
+}

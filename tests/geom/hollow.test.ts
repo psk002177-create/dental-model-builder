@@ -1,0 +1,75 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { getManifold, toManifold, fromManifold, validateForPrint } from '../../src/geom/manifold';
+import { DEFAULT_HOLLOW, hollowOpenBottom, ventPlacements } from '../../src/geom/hollow';
+import { extrudeToBase } from '../../src/geom/base';
+import { autoTrimLine, cutAlongTrim } from '../../src/geom/trim';
+import { fitOcclusalFrame, toFrame } from '../../src/geom/frame';
+import { readMesh, writeBinaryStl } from '../../src/geom/io';
+import { SurfaceQuery } from '../../src/geom/bvh';
+import { transformPoint, type IndexedMesh } from '../../src/geom/mesh';
+import { synthArch } from '../fixtures/synth';
+import { isClosedOriented } from './helpers';
+import { Ray, Vector3, DoubleSide } from 'three';
+
+let solidMesh: IndexedMesh;
+let frame: ReturnType<typeof fitOcclusalFrame>;
+let result: IndexedMesh;
+
+beforeAll(async () => {
+  await getManifold();
+  const up = synthArch({ arch: 'upper' }), lo = synthArch({ arch: 'lower' });
+  frame = fitOcclusalFrame(up, lo);
+  solidMesh = extrudeToBase(cutAlongTrim(lo, autoTrimLine(lo, 1), frame, 'lower'), frame, 'lower', 20);
+  result = fromManifold(hollowOpenBottom(toManifold(solidMesh), frame, 'lower', DEFAULT_HOLLOW));
+});
+
+describe('hollow', () => {
+  it('hollow keeps minimum wall', () => {
+    const T = toFrame(frame);
+    // outer surface without the floor
+    const keep: number[] = [];
+    for (let t = 0; t < solidMesh.indices.length / 3; t++) {
+      const zs = [0, 1, 2].map((k) => transformPoint(T, solidMesh.positions.subarray(3 * solidMesh.indices[3 * t + k], 3 * solidMesh.indices[3 * t + k] + 3))[2]);
+      if (zs.every((z) => Math.abs(z + 20) < 1e-3)) continue;
+      keep.push(solidMesh.indices[3 * t], solidMesh.indices[3 * t + 1], solidMesh.indices[3 * t + 2]);
+    }
+    const q = new SurfaceQuery({ positions: solidMesh.positions, indices: new Uint32Array(keep) });
+    let inner = 0, minWall = Infinity;
+    for (let v = 0; v < result.positions.length / 3; v++) {
+      const p = result.positions.subarray(3 * v, 3 * v + 3);
+      const z = transformPoint(T, p)[2];
+      if (z < -19.5) continue; // floor rim / opening
+      const d = q.closest(p)!.distance;
+      if (d > 0.05) { inner++; minWall = Math.min(minWall, d); }
+    }
+    expect(inner).toBeGreaterThan(100);
+    expect(minWall).toBeGreaterThanOrEqual(DEFAULT_HOLLOW.wall - 0.3);
+  });
+
+  it('bottom is open', async () => {
+    const wasm = await getManifold();
+    const m = toManifold(result).transform(Array.from(toFrame(frame).m) as any);
+    const polys = m.slice(-19.9).toPolygons();
+    expect(polys.length).toBe(2);
+    void wasm;
+  });
+
+  it('vent holes exist', () => {
+    const vents = ventPlacements(toManifold(solidMesh), frame, 'lower', DEFAULT_HOLLOW);
+    expect(vents.length).toBe(DEFAULT_HOLLOW.ventCount);
+    const q = new SurfaceQuery(result);
+    for (const v of vents) {
+      const start = new Vector3(...v.center).addScaledVector(new Vector3(...v.axis), -10);
+      const hits = q.bvh.raycast(new Ray(start, new Vector3(...v.axis)), DoubleSide);
+      const first = Math.min(...hits.map((h) => h.distance));
+      // the ray must travel past the solid wall (10mm to center + wall) before hitting anything
+      expect(first).toBeGreaterThan(10 + DEFAULT_HOLLOW.wall);
+    }
+  });
+
+  it('output is printable', () => {
+    expect(validateForPrint(toManifold(result)).ok).toBe(true);
+    const back = readMesh(writeBinaryStl(result), 'r.stl');
+    expect(isClosedOriented(back)).toBe(true);
+  });
+});

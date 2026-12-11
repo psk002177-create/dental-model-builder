@@ -57,3 +57,15 @@ endsolid t`;
     }
   });
 });
+
+describe('export formats', () => {
+  it('round-trips PLY and OBJ', async () => {
+    const { writePly, writeObj } = await import('../../src/geom/io');
+    const m = synthArch({ arch: 'upper', tris: 2000 });
+    for (const [buf, name] of [[writePly(m), 'a.ply'], [writeObj(m), 'a.obj']] as const) {
+      const back = readMesh(buf, name);
+      expect(triCount(back)).toBe(triCount(m));
+      expect(vertexCount(back)).toBe(vertexCount(m));
+    }
+  });
+});
