@@ -1,0 +1,32 @@
+import type { IndexedMesh, Vec3 } from '../geom/mesh';
+
+export interface Hit { id: string; point: Vec3 }
+export interface Interaction {
+  /** return true to start a drag (camera stays still) */
+  down?(hit: Hit | null, ev: PointerEvent): boolean;
+  move?(hit: Hit | null): void;
+  up?(): void;
+  click?(hit: Hit): void;
+  context?(hit: Hit | null, ev: MouseEvent): void;
+}
+
+export interface ViewportLike {
+  setMesh(id: string, mesh: IndexedMesh | null, color?: number, opacity?: number): void;
+  setPoints(id: string, pts: Vec3[], color: number, size?: number): void;
+  setLoop(id: string, pts: Vec3[], color: number): void;
+  setClip(plane: { point: Vec3; normal: Vec3 } | null): void;
+  fit(): void;
+  /** screen-space distance (px) from a pointer event to a world point */
+  screenDistance(ev: PointerEvent | MouseEvent, p: Vec3): number;
+  interaction: Interaction | null;
+}
+
+export class NullViewport implements ViewportLike {
+  interaction: Interaction | null = null;
+  setMesh() {}
+  setPoints() {}
+  setLoop() {}
+  setClip() {}
+  fit() {}
+  screenDistance() { return Infinity; }
+}

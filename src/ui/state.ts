@@ -1,0 +1,45 @@
+import type { Arch, Frame, IndexedMesh, Vec3 } from '../geom/mesh';
+import type { Role } from '../geom/roles';
+import type { TrimLine } from '../geom/trim';
+import { DEFAULT_HOLLOW, type HollowParams } from '../geom/hollow';
+import { DEFAULT_HINGE, type HingeParams } from '../geom/hinge';
+
+export interface LoadedFile { name: string; mesh: IndexedMesh; role: Role | null }
+export interface TrimState { mode: 'auto' | 'manual'; inset: number; line: TrimLine | null; points: Vec3[] }
+export interface HeightState { auto: boolean; value: number }
+
+export interface AppState {
+  files: LoadedFile[];
+  /** lower (and bite) after registration; null = use the loaded mesh as is */
+  aligned: { lower: IndexedMesh | null; bite: IndexedMesh | null };
+  occlusion: { inOcclusion: boolean; minGap: number; overlapArea: number } | null;
+  picks: { a: Vec3[]; b: Vec3[] };
+  alignMsg: string;
+  frameBase: Frame | null;
+  tilt: { roll: number; pitch: number };
+  trim: Record<Arch, TrimState>;
+  height: Record<Arch, HeightState>;
+  hollow: HollowParams;
+  hinge: HingeParams;
+  format: 'stl' | 'ply' | 'obj';
+  result: Record<Arch, IndexedMesh> | null;
+  error: { message: string; problems: Vec3[] } | null;
+  status: string;
+}
+
+export function initialState(): AppState {
+  const trim = (): TrimState => ({ mode: 'auto', inset: 1, line: null, points: [] });
+  return {
+    files: [], aligned: { lower: null, bite: null }, occlusion: null, picks: { a: [], b: [] }, alignMsg: '',
+    frameBase: null, tilt: { roll: 0, pitch: 0 },
+    trim: { upper: trim(), lower: trim() },
+    height: { upper: { auto: true, value: 20 }, lower: { auto: true, value: 20 } },
+    hollow: { ...DEFAULT_HOLLOW }, hinge: { ...DEFAULT_HINGE }, format: 'stl',
+    result: null, error: null, status: '',
+  };
+}
+
+export const byRole = (s: AppState, r: Role) => s.files.find((f) => f.role === r)?.mesh ?? null;
+export const upperMesh = (s: AppState) => byRole(s, 'upper');
+export const lowerMesh = (s: AppState) => s.aligned.lower ?? byRole(s, 'lower');
+export const biteMesh = (s: AppState) => s.aligned.bite ?? byRole(s, 'bite');

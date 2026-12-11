@@ -1,0 +1,30 @@
+* { box-sizing: border-box; }
+html, body, #app { margin: 0; height: 100%; font-family: system-ui, "Malgun Gothic", sans-serif; color: #1f2937; }
+#app { display: flex; flex-direction: column; }
+.steps { display: flex; gap: 4px; padding: 8px 12px; background: #111827; }
+.steps span { padding: 6px 12px; border-radius: 6px; color: #9ca3af; font-size: 14px; }
+.steps span.on { background: #2563eb; color: #fff; }
+.steps span.done { color: #e5e7eb; }
+main { flex: 1; display: flex; min-height: 0; }
+.view { flex: 1; position: relative; min-width: 0; }
+.view canvas { display: block; }
+.panel { width: 320px; display: flex; flex-direction: column; border-left: 1px solid #e5e7eb; background: #fff; }
+.panel-body { flex: 1; overflow: auto; padding: 12px; }
+.panel h3 { font-size: 14px; margin: 16px 0 6px; }
+.status { padding: 6px 12px; font-size: 13px; color: #374151; min-height: 1.6em; }
+.status.error, .error { color: #dc2626; }
+.nav { display: flex; justify-content: space-between; padding: 12px; border-top: 1px solid #e5e7eb; }
+button { padding: 6px 12px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; cursor: pointer; font-size: 14px; margin: 2px; }
+button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+button.on { background: #dbeafe; border-color: #2563eb; }
+button:disabled { opacity: 0.45; cursor: default; }
+.row { display: flex; gap: 4px; flex-wrap: wrap; margin: 6px 0; }
+.field { display: grid; grid-template-columns: 1fr 64px; gap: 4px 8px; align-items: center; margin: 6px 0; font-size: 13px; }
+.field span { grid-column: 1 / -1; }
+.field input[type=checkbox] + span { grid-column: auto; }
+.field input[type=number] { width: 64px; }
+.drop { border: 2px dashed #9ca3af; border-radius: 8px; padding: 24px 12px; text-align: center; font-size: 13px; cursor: pointer; }
+input[type=file] { display: none; }
+.file { display: flex; justify-content: space-between; align-items: center; margin: 6px 0; font-size: 13px; gap: 8px; }
+.file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hint { font-size: 12px; color: #6b7280; }

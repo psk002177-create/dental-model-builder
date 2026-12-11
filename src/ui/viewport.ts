@@ -1,0 +1,148 @@
+import {
+  AmbientLight, BufferAttribute, BufferGeometry, Color, DirectionalLight, DoubleSide, Group, LineBasicMaterial, LineLoop,
+  Mesh, MeshStandardMaterial, Plane, PerspectiveCamera, Raycaster, Scene, Sphere, SphereGeometry, Vector2, Vector3, WebGLRenderer,
+  Box3, InstancedMesh, Matrix4, MeshBasicMaterial,
+} from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { acceleratedRaycast, computeBoundsTree } from 'three-mesh-bvh';
+import type { IndexedMesh, Vec3 } from '../geom/mesh';
+import type { Hit, Interaction, ViewportLike } from './viewport-types';
+
+(BufferGeometry.prototype as unknown as { computeBoundsTree: unknown }).computeBoundsTree = computeBoundsTree;
+Mesh.prototype.raycast = acceleratedRaycast;
+
+export class Viewport implements ViewportLike {
+  interaction: Interaction | null = null;
+  private renderer: WebGLRenderer;
+  private scene = new Scene();
+  private camera = new PerspectiveCamera(35, 1, 0.1, 2000);
+  private controls: OrbitControls;
+  private meshes = new Map<string, Mesh>();
+  private overlays = new Map<string, Group>();
+  private clip: Plane[] = [];
+  private ray = new Raycaster();
+
+  constructor(private host: HTMLElement) {
+    this.renderer = new WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(window.devicePixelRatio);
+    this.renderer.localClippingEnabled = true;
+    this.scene.background = new Color(0xf3f4f6);
+    host.append(this.renderer.domElement);
+    this.scene.add(new AmbientLight(0xffffff, 0.6));
+    const key = new DirectionalLight(0xffffff, 1.6);
+    this.camera.add(key);
+    key.position.set(1, 1, 2);
+    this.scene.add(this.camera);
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    new ResizeObserver(() => this.resize()).observe(host);
+    this.resize();
+    this.bindPointer();
+    this.renderer.setAnimationLoop(() => { this.controls.update(); this.renderer.render(this.scene, this.camera); });
+  }
+
+  private resize() {
+    const w = this.host.clientWidth || 1, h = this.host.clientHeight || 1;
+    this.renderer.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  setMesh(id: string, m: IndexedMesh | null, color = 0xdddddd, opacity = 1) {
+    const old = this.meshes.get(id);
+    if (old) { this.scene.remove(old); old.geometry.dispose(); this.meshes.delete(id); }
+    if (!m) return;
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(m.positions, 3));
+    g.setIndex(new BufferAttribute(m.indices, 1));
+    g.computeVertexNormals();
+    (g as unknown as { computeBoundsTree(): void }).computeBoundsTree();
+    const mat = new MeshStandardMaterial({ color, roughness: 0.65, side: DoubleSide, transparent: opacity < 1, opacity, clippingPlanes: this.clip });
+    const mesh = new Mesh(g, mat);
+    mesh.userData.id = id;
+    this.meshes.set(id, mesh);
+    this.scene.add(mesh);
+  }
+
+  private overlay(id: string) {
+    const old = this.overlays.get(id);
+    if (old) { this.scene.remove(old); old.traverse((o) => (o as Mesh).geometry?.dispose()); }
+    const g = new Group();
+    this.overlays.set(id, g);
+    this.scene.add(g);
+    return g;
+  }
+
+  setPoints(id: string, pts: Vec3[], color: number, size = 0.5) {
+    const g = this.overlay(id);
+    if (!pts.length) return;
+    const inst = new InstancedMesh(new SphereGeometry(size, 12, 8), new MeshBasicMaterial({ color, depthTest: false }), pts.length);
+    inst.renderOrder = 10;
+    pts.forEach((p, i) => inst.setMatrixAt(i, new Matrix4().makeTranslation(p[0], p[1], p[2])));
+    g.add(inst);
+  }
+
+  setLoop(id: string, pts: Vec3[], color: number) {
+    const g = this.overlay(id);
+    if (pts.length < 2) return;
+    const geo = new BufferGeometry().setFromPoints(pts.map((p) => new Vector3(...p)));
+    const line = new LineLoop(geo, new LineBasicMaterial({ color, depthTest: false }));
+    line.renderOrder = 9;
+    g.add(line);
+  }
+
+  setClip(plane: { point: Vec3; normal: Vec3 } | null) {
+    this.clip.length = 0;
+    if (plane) this.clip.push(new Plane().setFromNormalAndCoplanarPoint(new Vector3(...plane.normal), new Vector3(...plane.point)));
+    for (const m of this.meshes.values()) (m.material as MeshStandardMaterial).needsUpdate = true;
+  }
+
+  fit() {
+    const box = new Box3();
+    for (const m of this.meshes.values()) box.expandByObject(m);
+    if (box.isEmpty()) return;
+    const s = box.getBoundingSphere(new Sphere());
+    this.controls.target.copy(s.center);
+    this.camera.position.copy(s.center).add(new Vector3(0, -s.radius * 2.2, s.radius * 1.6));
+    this.camera.up.set(0, 0, 1);
+    this.controls.update();
+  }
+
+  screenDistance(ev: PointerEvent | MouseEvent, p: Vec3) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const v = new Vector3(...p).project(this.camera);
+    return Math.hypot((v.x + 1) / 2 * r.width + r.left - ev.clientX, (1 - v.y) / 2 * r.height + r.top - ev.clientY);
+  }
+
+  private pick(ev: PointerEvent | MouseEvent): Hit | null {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.ray.setFromCamera(new Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1), this.camera);
+    (this.ray as unknown as { firstHitOnly: boolean }).firstHitOnly = true;
+    const hits = this.ray.intersectObjects([...this.meshes.values()], false)
+      .filter((h) => !this.clip.length || this.clip[0].distanceToPoint(h.point) >= 0);
+    if (!hits.length) return null;
+    const h = hits[0];
+    return { id: h.object.userData.id, point: [h.point.x, h.point.y, h.point.z] };
+  }
+
+  private bindPointer() {
+    const c = this.renderer.domElement;
+    let dragging = false, downAt: [number, number] | null = null;
+    c.addEventListener('pointerdown', (ev) => {
+      downAt = [ev.clientX, ev.clientY];
+      if (ev.button === 0 && this.interaction?.down?.(this.pick(ev), ev)) {
+        dragging = true;
+        this.controls.enabled = false;
+        c.setPointerCapture(ev.pointerId);
+      }
+    });
+    c.addEventListener('pointermove', (ev) => { if (dragging) this.interaction?.move?.(this.pick(ev)); });
+    c.addEventListener('pointerup', (ev) => {
+      if (dragging) { dragging = false; this.controls.enabled = true; this.interaction?.up?.(); return; }
+      if (ev.button === 0 && downAt && Math.hypot(ev.clientX - downAt[0], ev.clientY - downAt[1]) < 4) {
+        const h = this.pick(ev);
+        if (h) this.interaction?.click?.(h);
+      }
+    });
+    c.addEventListener('contextmenu', (ev) => { if (this.interaction?.context) { ev.preventDefault(); this.interaction.context(this.pick(ev), ev); } });
+  }
+}

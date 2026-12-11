@@ -1,0 +1,83 @@
+import type { Backend } from './backend';
+import { initialState, type AppState } from './state';
+import { S } from './strings.ko';
+import { STEPS, type Ctx } from './steps';
+import { NullViewport, type ViewportLike } from './viewport-types';
+
+/** viewport: an instance, or a factory given the 3D view element */
+export interface AppDeps { backend: Backend; viewport?: ViewportLike | ((host: HTMLElement) => ViewportLike) }
+
+export function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, ...kids: (Node | string)[]) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  e.append(...kids);
+  return e;
+}
+
+export function createApp(root: HTMLElement, deps: AppDeps) {
+  const state: AppState = initialState();
+  let step = 0;
+  let busy: Promise<unknown> = Promise.resolve();
+
+  root.innerHTML = '';
+  const bar = el('nav', { class: 'steps' });
+  const view = el('div', { class: 'view' });
+  const panel = el('aside', { class: 'panel' });
+  const body = el('div', { class: 'panel-body' });
+  const status = el('div', { class: 'status' });
+  const prevBtn = el('button', { 'data-act': 'prev' }, S.prev);
+  const nextBtn = el('button', { 'data-act': 'next', class: 'primary' }, S.next);
+  panel.append(body, status, el('div', { class: 'nav' }, prevBtn, nextBtn));
+  root.append(bar, el('main', {}, view, panel));
+  const viewport = typeof deps.viewport === 'function' ? deps.viewport(view) : deps.viewport ?? new NullViewport();
+
+  const ctx: Ctx = {
+    state, backend: deps.backend, viewport,
+    refresh: () => render(),
+    run: (task) => {
+      const p = busy.then(task).catch((e: Error & { problems?: unknown }) => {
+        state.error = { message: e.message, problems: (e.problems as never) ?? [] };
+      }).finally(render);
+      busy = p;
+      render();
+      return p;
+    },
+    setStatus: (s) => { state.status = s; status.textContent = s; },
+  };
+  deps.backend.onProgress = (s, pct) => ctx.setStatus(`${S.export.building} ${pct}%`);
+
+  function render() {
+    bar.replaceChildren(...S.steps.map((t, i) => el('span', { class: i === step ? 'on' : i < step ? 'done' : '' }, `${i + 1} ${t}`)));
+    body.replaceChildren(STEPS[step].render(ctx));
+    status.textContent = state.error ? state.error.message : state.status;
+    status.className = state.error ? 'status error' : 'status';
+    prevBtn.disabled = step === 0;
+    nextBtn.disabled = step === STEPS.length - 1 || !STEPS[step].canNext(ctx);
+  }
+
+  async function goto(i: number) {
+    await busy;
+    STEPS[step].leave?.(ctx);
+    step = i;
+    state.error = null;
+    state.status = '';
+    render();
+    if (STEPS[step].enter) await ctx.run(() => STEPS[step].enter!(ctx));
+    render();
+  }
+
+  prevBtn.onclick = () => goto(Math.max(0, step - 1));
+  nextBtn.onclick = () => goto(Math.min(STEPS.length - 1, step + 1));
+  view.dataset.viewport = '1';
+  render();
+
+  return {
+    get step() { return step; },
+    state,
+    viewEl: view,
+    next: () => goto(Math.min(STEPS.length - 1, step + 1)),
+    prev: () => goto(Math.max(0, step - 1)),
+    addFiles: (files: { name: string; buffer: ArrayBuffer }[]) => ctx.run(() => STEPS[0].addFiles!(ctx, files)),
+    whenIdle: () => busy,
+  };
+}
