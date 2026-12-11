@@ -1,7 +1,31 @@
 import { defineConfig } from 'vitest/config';
+import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
   worker: { format: 'es' },
   optimizeDeps: { exclude: ['manifold-3d'] },
+  plugins: [
+    VitePWA({
+      registerType: 'autoUpdate',
+      injectRegister: 'script',
+      includeAssets: ['icon.svg'],
+      manifest: {
+        name: '모델 빌더',
+        short_name: '모델 빌더',
+        description: '구강 스캔으로 교합기용 출력 모델 만들기 (오프라인)',
+        lang: 'ko',
+        display: 'standalone',
+        background_color: '#ffffff',
+        theme_color: '#2563eb',
+        icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
+      },
+      mode: 'production',
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,wasm,svg,webmanifest}'],
+        maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
+        navigateFallback: 'index.html',
+      },
+    }),
+  ],
   test: { environment: 'node', include: ['tests/**/*.test.ts'], testTimeout: 60000 },
 });
