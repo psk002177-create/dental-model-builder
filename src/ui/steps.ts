@@ -132,6 +132,8 @@ const load: Step = {
         f.role = r;
         resetDerived(c);
         showScans(c, { bite: true });
+        enableMove(c, 'load');
+        c.viewport.fit();
         c.refresh();
       };
       list.append(el('div', { class: 'file' }, el('span', {}, f.name), sel));
