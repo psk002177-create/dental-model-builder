@@ -1,6 +1,6 @@
 import { ShapeUtils, Vector2 } from 'three';
 import { fromFrame, toFrame } from './frame';
-import { boundaryLoops, flipWinding, signedVolume, transformPoint, type Arch, type Frame, type IndexedMesh } from './mesh';
+import { boundaryLoops, loopLengthMm, flipWinding, signedVolume, transformPoint, type Arch, type Frame, type IndexedMesh } from './mesh';
 
 export const DEFAULT_MIN_BASE = 3;
 export const DEFAULT_MIN_HEIGHT = 15;
@@ -87,6 +87,116 @@ function resample(pts: P2[], m: number): { poly: P2[]; param: number[] } {
 }
 
 /**
+ * Outline of everything the model covers seen from above (frame xy): rasterise the projected triangles,
+ * close small gaps, fill enclosed areas, keep the largest piece and trace its border. The result is a simple
+ * polygon with m points, oriented like `ref` and starting at the point nearest ref[0].
+ */
+function footprintOutline(m: IndexedMesh, T: ReturnType<typeof toFrame>, count: number, ref: P2[]): P2[] {
+  const nv = m.positions.length / 3;
+  const X = new Float64Array(nv), Y = new Float64Array(nv);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let v = 0; v < nv; v++) {
+    const q = transformPoint(T, m.positions.subarray(3 * v, 3 * v + 3));
+    X[v] = q[0]; Y[v] = q[1];
+    x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]);
+  }
+  const cell = Math.max(0.2, Math.max(x1 - x0, y1 - y0) / 600);
+  const W = Math.ceil((x1 - x0) / cell) + 5, H = Math.ceil((y1 - y0) / cell) + 5;
+  const gx = (x: number) => (x - x0) / cell + 2, gy = (y: number) => (y - y0) / cell + 2;
+  let grid = new Uint8Array(W * H);
+  const I = m.indices;
+  for (let t = 0; t < I.length / 3; t++) {
+    const a = I[3 * t], b = I[3 * t + 1], c = I[3 * t + 2];
+    const ax = gx(X[a]), ay = gy(Y[a]), bx = gx(X[b]), by = gy(Y[b]), cx = gx(X[c]), cy = gy(Y[c]);
+    const d = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    for (let j = Math.floor(Math.min(ay, by, cy)); j <= Math.ceil(Math.max(ay, by, cy)); j++) {
+      for (let i = Math.floor(Math.min(ax, bx, cx)); i <= Math.ceil(Math.max(ax, bx, cx)); i++) {
+        const px = i + 0.5, py = j + 0.5;
+        const u = ((bx - px) * (cy - py) - (by - py) * (cx - px)) / d;
+        const w = ((cx - px) * (ay - py) - (cy - py) * (ax - px)) / d;
+        if (Math.abs(d) < 1e-12 || (u >= -0.01 && w >= -0.01 && u + w <= 1.01)) grid[j * W + i] = 1;
+      }
+    }
+  }
+  const morph = (g: Uint8Array, on: number) => {
+    const o = new Uint8Array(W * H);
+    for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++) {
+      const k = j * W + i;
+      const any = g[k] | g[k - 1] | g[k + 1] | g[k - W] | g[k + W];
+      const all = g[k] & g[k - 1] & g[k + 1] & g[k - W] & g[k + W];
+      o[k] = on ? any : all;
+    }
+    return o;
+  };
+  grid = morph(morph(grid, 1), 0); // close 1-cell gaps
+  // fill enclosed empty areas: anything not reachable from the border is inside
+  const outside = new Uint8Array(W * H);
+  const stack = [0];
+  outside[0] = 1;
+  while (stack.length) {
+    const k = stack.pop()!, i = k % W, j = (k / W) | 0;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const ni = i + di, nj = j + dj;
+      if (ni < 0 || nj < 0 || ni >= W || nj >= H) continue;
+      const nk = nj * W + ni;
+      if (!outside[nk] && !grid[nk]) { outside[nk] = 1; stack.push(nk); }
+    }
+  }
+  // largest 4-connected piece of what is inside
+  const comp = new Int32Array(W * H).fill(-1);
+  let best = -1, bestSize = 0;
+  for (let k0 = 0; k0 < W * H; k0++) {
+    if (outside[k0] || comp[k0] >= 0) continue;
+    let size = 0;
+    const st = [k0];
+    comp[k0] = k0;
+    while (st.length) {
+      const k = st.pop()!, i = k % W, j = (k / W) | 0;
+      size++;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nk = (j + dj) * W + (i + di);
+        if (!outside[nk] && comp[nk] < 0) { comp[nk] = k0; st.push(nk); }
+      }
+    }
+    if (size > bestSize) { bestSize = size; best = k0; }
+  }
+  const inside = (i: number, j: number) => i >= 0 && j >= 0 && i < W && j < H && comp[j * W + i] === best;
+  // border edges on the cell-corner lattice, inside kept on the left; corner id = j*(W+1)+i
+  const next = new Map<number, number[]>();
+  const add = (a: number, b: number) => { const l = next.get(a); if (l) l.push(b); else next.set(a, [b]); };
+  const C = (i: number, j: number) => j * (W + 1) + i;
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    if (!inside(i, j)) continue;
+    if (!inside(i, j - 1)) add(C(i, j), C(i + 1, j));
+    if (!inside(i + 1, j)) add(C(i + 1, j), C(i + 1, j + 1));
+    if (!inside(i, j + 1)) add(C(i + 1, j + 1), C(i, j + 1));
+    if (!inside(i - 1, j)) add(C(i, j + 1), C(i, j));
+  }
+  let longest: number[] = [];
+  while (next.size) {
+    const start = next.keys().next().value as number;
+    const loop: number[] = [];
+    let v = start;
+    for (;;) {
+      const outs = next.get(v);
+      if (!outs) break;
+      const w = outs.pop()!;
+      if (!outs.length) next.delete(v);
+      loop.push(v);
+      v = w;
+      if (v === start) break;
+    }
+    if (loop.length > longest.length) longest = loop;
+  }
+  let pts: P2[] = longest.map((c) => [(c % (W + 1) - 2) * cell + x0, (Math.floor(c / (W + 1)) - 2) * cell + y0]);
+  if (Math.sign(area2(pts)) !== Math.sign(area2(ref))) pts.reverse();
+  let s0 = 0, sd = Infinity;
+  pts.forEach((p, i) => { const d = Math.hypot(p[0] - ref[0][0], p[1] - ref[0][1]); if (d < sd) { sd = d; s0 = i; } });
+  pts = [...pts.slice(s0), ...pts.slice(0, s0)];
+  return resample(pts, count).poly;
+}
+
+/**
  * Close the cut model into a solid: walls from the trim loop down (frame z) to a flat floor at
  * z = -height (lower) / +height (upper), floor capped. The floor outline is the trim loop projected onto
  * the floor plane, resampled evenly by length (so vertical walls don't collapse to one point) and smoothed
@@ -96,7 +206,8 @@ function resample(pts: P2[], m: number): { poly: P2[]; param: number[] } {
  * If the scan's faces were inverted the closed solid comes out inside-out; it is then flipped as a whole.
  */
 export function extrudeToBase(cut: IndexedMesh, frame: Frame, arch: Arch, heightMm: number): IndexedMesh {
-  const loops = boundaryLoops(cut);
+  // the outer edge first (longest), any remaining small holes after it
+  const loops = boundaryLoops(cut).sort((a, b) => loopLengthMm(cut.positions, b) - loopLengthMm(cut.positions, a));
   if (!loops.length) throw new Error('모델 가장자리를 찾을 수 없습니다');
   const L = loops[0];
   const n = L.length;
@@ -111,6 +222,13 @@ export function extrudeToBase(cut: IndexedMesh, frame: Frame, arch: Arch, height
   let poly = start;
   let faces = triangulate(poly);
   for (let it = 0; it < 500 && !faces; it++) { poly = smooth(poly); faces = triangulate(poly); }
+  if (!faces) {
+    // the outline folds over itself (e.g. a tissue flap at the scan edge): use the footprint of the whole
+    // model seen from above as the floor instead; it is always a simple outline
+    poly = footprintOutline(cut, T, M, proj);
+    faces = triangulate(poly);
+    for (let it = 0; it < 20 && !faces; it++) { poly = smooth(poly); faces = triangulate(poly); }
+  }
   if (!faces) throw new Error('바닥 외곽선이 꼬여서 베이스를 만들 수 없습니다. 다듬는 선을 수정해 주세요');
 
   const nv = cut.positions.length / 3;

@@ -217,7 +217,7 @@ export function flipWinding(m: IndexedMesh): IndexedMesh {
 export function minOf(a: ArrayLike<number>): number { let m = Infinity; for (let i = 0; i < a.length; i++) if (a[i] < m) m = a[i]; return m; }
 export function maxOf(a: ArrayLike<number>): number { let m = -Infinity; for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i]; return m; }
 
-function loopLengthMm(P: Float32Array, l: Uint32Array): number {
+export function loopLengthMm(P: Float32Array, l: Uint32Array): number {
   let s = 0;
   for (let i = 0; i < l.length; i++) {
     const a = 3 * l[i], b = 3 * l[(i + 1) % l.length];
