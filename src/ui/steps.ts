@@ -194,6 +194,12 @@ const occlusion: Step = {
     c.setStatus('');
     s.picks = [];
     c.viewport.interaction = {
+      // the next pick may sit behind another scan (e.g. the see-through bite): only the scan asked for is hit
+      pickable: () => {
+        if (s.occlusion?.inOcclusion) return null;
+        const seq = pickSequence(s);
+        return s.picks.length < seq.length ? [seq[s.picks.length]] : null;
+      },
       click: (hit) => {
         if (s.occlusion?.inOcclusion) return;
         const seq = pickSequence(s);
@@ -222,7 +228,10 @@ const occlusion: Step = {
       go.onclick = () => c.run(() => align(c));
       const reset = el('button', {}, S.occlusion.reset);
       reset.onclick = () => { s.picks = []; s.alignMsg = ''; c.viewport.setPoints('picks', [], 0); c.refresh(); };
-      out.append(el('div', { class: 'row' }, go, reset));
+      // scans that already sit together (e.g. merged with a bite scan, slight overlap from scan error) can go on as they are
+      const keep = el('button', { 'data-act': 'keep' }, S.occlusion.keep);
+      keep.onclick = () => { s.picks = []; c.viewport.setPoints('picks', [], 0); s.alignMsg = S.occlusion.kept; c.refresh(); };
+      out.append(el('div', { class: 'row' }, go, reset), el('div', { class: 'row' }, keep));
       if (s.alignMsg) out.append(el('p', {}, s.alignMsg));
     }
     if (s.occlusion.overlapArea > 0) out.append(el('p', { class: 'hint' }, S.occlusion.overlap));

@@ -158,3 +158,25 @@ it('holes inside a loaded scan are filled automatically, and the user is told', 
   expect(boundaryLoops(app.state.files[0].mesh).length).toBe(1);
   expect(root.textContent).toContain('구멍 1개');
 }, 60000);
+
+it('the occlusion step can go on with the scans as they are, and picks go only to the scan asked for', async () => {
+  const { NullViewport } = await import('../../src/ui/viewport-types');
+  const { applyMat4, mat4 } = await import('../../src/geom/mesh');
+  const vp = new NullViewport();
+  const root = document.createElement('div');
+  document.body.appendChild(root);
+  const app = createApp(root, { backend: new InlineBackend(), viewport: vp });
+  const lowerFar = applyMat4(synthArch({ arch: 'lower' }), mat4([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -20, 1]));
+  await app.addFiles([
+    { name: 'UpperJaw.stl', buffer: writeBinaryStl(synthArch({ arch: 'upper' })) },
+    { name: 'LowerJaw.stl', buffer: writeBinaryStl(lowerFar) },
+  ]);
+  await app.next();
+  await app.whenIdle();
+  expect(app.state.occlusion!.inOcclusion).toBe(false);
+  expect(vp.interaction!.pickable!()).toEqual(['lower']);
+  const next = () => root.querySelector<HTMLButtonElement>('button[data-act="next"]')!;
+  expect(next().disabled).toBe(true);
+  root.querySelector<HTMLButtonElement>('button[data-act="keep"]')!.click();
+  expect(next().disabled).toBe(false);
+}, 60000);

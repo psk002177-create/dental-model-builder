@@ -8,6 +8,8 @@ export interface Interaction {
   up?(): void;
   click?(hit: Hit): void;
   context?(hit: Hit | null, ev: MouseEvent): void;
+  /** only these meshes can be hit (others, e.g. a see-through bite scan in front, are looked through); null = all */
+  pickable?(): string[] | null;
 }
 
 export interface ViewportLike {

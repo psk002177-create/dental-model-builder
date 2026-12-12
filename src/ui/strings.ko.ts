@@ -21,6 +21,8 @@ export const S = {
     pickOn: (n: number, what: string) => `${what}에서 점 ${n}번을 찍으세요`,
     align: '맞추기',
     reset: '점 다시 찍기',
+    keep: '이미 맞춰져 있음 · 그대로 진행',
+    kept: '현재 위치 그대로 사용합니다. 다음으로 넘어가세요.',
     aligned: (rms: number) => `정합 완료 (평균 오차 ${rms.toFixed(3)}mm). 눈으로 확인하세요.`,
     section: '단면 보기',
     single: '한 악궁만 있어 교합 확인은 건너뜁니다.',

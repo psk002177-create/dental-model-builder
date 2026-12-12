@@ -148,7 +148,9 @@ export class Viewport implements ViewportLike {
   private pick(ev: PointerEvent | MouseEvent): Hit | null {
     this.rayFrom(ev);
     (this.ray as unknown as { firstHitOnly: boolean }).firstHitOnly = true;
-    const hits = this.ray.intersectObjects([...this.meshes.values()], false)
+    const only = this.interaction?.pickable?.() ?? null;
+    const targets = [...this.meshes.values()].filter((m) => !only || only.includes(m.userData.id as string));
+    const hits = this.ray.intersectObjects(targets, false)
       .filter((h) => !this.clip.length || this.clip[0].distanceToPoint(h.point) >= 0);
     if (!hits.length) return null;
     const h = hits[0];
