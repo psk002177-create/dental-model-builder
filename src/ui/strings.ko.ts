@@ -34,7 +34,7 @@ export const S = {
     manual: '직접 그리기',
     inset: '가장자리에서 들이기(mm)',
     loadAuto: '자동 선 불러와 고치기',
-    manualHelp: '모델을 클릭해 점 추가 · 점을 끌어서 이동 · 점에서 우클릭하면 삭제 (3개 이상)',
+    manualHelp: '모델 위를 왼쪽 버튼으로 끌면 선이 그려집니다 · 클릭하면 점 추가 · 점을 끌어서 이동 · 점에서 우클릭하면 삭제',
     height: '모델 높이(mm)',
     autoHeight: '자동으로 되돌리기',
     computing: '계산 중…',

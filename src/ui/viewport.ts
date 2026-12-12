@@ -3,7 +3,7 @@ import {
   Mesh, MeshStandardMaterial, Plane, PerspectiveCamera, Raycaster, Scene, Sphere, SphereGeometry, Vector2, Vector3, WebGLRenderer,
   Box3, InstancedMesh, Matrix4, MeshBasicMaterial, MOUSE,
 } from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { TrackballControls } from 'three/examples/jsm/controls/TrackballControls.js';
 import { acceleratedRaycast, computeBoundsTree } from 'three-mesh-bvh';
 import type { IndexedMesh, Vec3 } from '../geom/mesh';
 import type { Hit, Interaction, ViewportLike } from './viewport-types';
@@ -16,7 +16,7 @@ export class Viewport implements ViewportLike {
   private renderer: WebGLRenderer;
   private scene = new Scene();
   private camera = new PerspectiveCamera(35, 1, 0.1, 2000);
-  private controls: OrbitControls;
+  private controls: TrackballControls;
   private meshes = new Map<string, Mesh>();
   private overlays = new Map<string, Group>();
   private clip: Plane[] = [];
@@ -46,9 +46,14 @@ export class Viewport implements ViewportLike {
     this.camera.add(key);
     key.position.set(1, 1, 2);
     this.scene.add(this.camera);
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    // free rotation in every direction (no stop at the top/bottom like an orbit camera), as in dental CAD
+    this.controls = new TrackballControls(this.camera, this.renderer.domElement);
     // right = rotate, wheel button = pan, wheel = zoom; left is free for moving scans and picking
-    this.controls.mouseButtons = { LEFT: null as unknown as MOUSE, MIDDLE: MOUSE.PAN, RIGHT: MOUSE.ROTATE };
+    this.controls.mouseButtons = { LEFT: -1 as unknown as MOUSE, MIDDLE: MOUSE.PAN, RIGHT: MOUSE.ROTATE };
+    this.controls.rotateSpeed = 3;
+    this.controls.panSpeed = 0.8;
+    this.controls.staticMoving = true; // stops where the mouse stops, no drifting
+    this.controls.keys = ['', '', '']; // A/S/D must not change what the mouse does while typing in the panel
     new ResizeObserver(() => this.resize()).observe(host);
     this.resize();
     this.bindPointer();
@@ -60,6 +65,7 @@ export class Viewport implements ViewportLike {
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.controls.handleResize();
   }
 
   setMesh(id: string, m: IndexedMesh | null, color = 0xdddddd, opacity = 1) {

@@ -279,6 +279,31 @@ function drawTrim(c: Ctx, a: Arch) {
   c.viewport.setPoints(`pts-${a}`, t.mode === 'manual' ? t.points : [], COLOR.pick, 0.5);
 }
 
+const STROKE_STEP_MM = 3;
+const dist3 = (p: Vec3, q: Vec3) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+
+/** Straight-line preview shown at once while the surface path is being computed. */
+function drawPreview(c: Ctx, a: Arch, extra: Vec3[] = []) {
+  const pts = [...c.state.trim[a].points, ...extra];
+  c.viewport.setLoop(`trim-${a}`, pts, COLOR.line);
+  c.viewport.setPoints(`pts-${a}`, pts, COLOR.pick, 0.5);
+}
+
+/** Recompute the trim line; edits that arrive while it runs are folded into one more pass instead of queueing one per click. */
+const trimBusy: Record<Arch, boolean> = { upper: false, lower: false };
+const trimDirty: Record<Arch, boolean> = { upper: false, lower: false };
+function scheduleTrim(c: Ctx, a: Arch) {
+  invalidate(c);
+  drawPreview(c, a);
+  if (trimBusy[a]) { trimDirty[a] = true; return; }
+  trimBusy[a] = true;
+  void c.run(async () => {
+    try {
+      do { trimDirty[a] = false; await updateTrim(c, a); } while (trimDirty[a]);
+    } finally { trimBusy[a] = false; }
+  });
+}
+
 async function updateTrim(c: Ctx, a: Arch) {
   invalidate(c);
   const s = c.state, t = s.trim[a], m = archMesh(s, a);
@@ -309,6 +334,7 @@ const base: Step = {
     for (const a of presentArches(s)) if (!s.trim[a].line || s.trim[a].mode === 'auto') await updateTrim(c, a);
     c.setStatus('');
     let drag: { a: Arch; i: number } | null = null;
+    let stroke: { a: Arch; pts: Vec3[] } | null = null;
     const nearestPoint = (ev: MouseEvent) => {
       let best: { a: Arch; i: number } | null = null, bd = 12;
       for (const a of presentArches(s)) {
@@ -317,32 +343,60 @@ const base: Step = {
       }
       return best as { a: Arch; i: number } | null;
     };
+    const manualArch = (hit: { id: string } | null) =>
+      hit && presentArches(s).includes(hit.id as Arch) && s.trim[hit.id as Arch].mode === 'manual' ? (hit.id as Arch) : null;
+    const insertPoint = (a: Arch, p: Vec3) => {
+      const pts = s.trim[a].points;
+      // insert after the nearest existing point so the loop keeps its order
+      let at = pts.length;
+      if (pts.length >= 2) {
+        let bd = Infinity;
+        pts.forEach((q, i) => { const d = dist3(q, p); if (d < bd) { bd = d; at = i + 1; } });
+      }
+      pts.splice(at, 0, p);
+    };
     c.viewport.interaction = {
-      down: (_hit, ev) => { drag = nearestPoint(ev); return !!drag; },
-      move: (hit) => {
-        if (!drag || !hit || hit.id !== drag.a) return;
-        s.trim[drag.a].points[drag.i] = hit.point;
-        drawTrim(c, drag.a);
+      // left button in manual mode: on a point = move it; on the model = draw (a click adds one point, a drag draws freehand)
+      down: (hit, ev) => {
+        drag = nearestPoint(ev);
+        if (drag) return true;
+        const a = manualArch(hit);
+        if (!a) return false;
+        stroke = { a, pts: [hit!.point] };
+        return true;
       },
-      up: () => { if (drag) { const a = drag.a; drag = null; void c.run(() => updateTrim(c, a)); } },
-      click: (hit) => {
-        const a = hit.id as Arch;
-        if (!presentArches(s).includes(a) || s.trim[a].mode !== 'manual') return;
-        const pts = s.trim[a].points;
-        // insert after the nearest existing point so the loop keeps its order
-        let at = pts.length;
-        if (pts.length >= 2) {
-          let bd = Infinity;
-          pts.forEach((p, i) => { const d = Math.hypot(p[0] - hit.point[0], p[1] - hit.point[1], p[2] - hit.point[2]); if (d < bd) { bd = d; at = i + 1; } });
+      move: (hit) => {
+        if (drag) {
+          if (!hit || hit.id !== drag.a) return;
+          s.trim[drag.a].points[drag.i] = hit.point;
+          drawPreview(c, drag.a);
+          return;
         }
-        pts.splice(at, 0, hit.point);
-        void c.run(() => updateTrim(c, a));
+        if (stroke && hit && hit.id === stroke.a && dist3(stroke.pts[stroke.pts.length - 1], hit.point) >= STROKE_STEP_MM) {
+          stroke.pts.push(hit.point);
+          drawPreview(c, stroke.a, stroke.pts);
+        }
+      },
+      up: () => {
+        if (drag) { const a = drag.a; drag = null; scheduleTrim(c, a); return; }
+        if (!stroke) return;
+        const { a, pts } = stroke;
+        stroke = null;
+        if (pts.length === 1) insertPoint(a, pts[0]);
+        else s.trim[a].points.push(...pts);
+        scheduleTrim(c, a);
+      },
+      click: (hit) => {
+        const a = manualArch(hit);
+        if (!a) return;
+        insertPoint(a, hit.point);
+        scheduleTrim(c, a);
       },
       context: (_hit, ev) => {
         const n = nearestPoint(ev);
         if (!n) return;
         s.trim[n.a].points.splice(n.i, 1);
-        void c.run(() => updateTrim(c, n.a));
+        scheduleTrim(c, n.a);
       },
     };
   },
