@@ -1,5 +1,6 @@
 import { readMesh, writeBinaryStl, writeObj, writePly } from '../geom/io';
-import { cleanMesh, fillHoles } from '../geom/mesh';
+import { cleanMesh, fillHoles, splitComponents } from '../geom/mesh';
+import { attachArch, looksLikeDie } from '../geom/die';
 import { guessRole } from '../geom/roles';
 import { alignWithBite, icp, kabsch, occlusionStatus } from '../geom/register';
 import { fitOcclusalFrame, fitSingleArchFrame, tiltFrame } from '../geom/frame';
@@ -10,7 +11,7 @@ import { MeshInvalidError } from '../geom/manifold';
 
 /** Functions the UI may call in the worker. */
 export const API = {
-  readMesh, cleanMesh, fillHoles, guessRole, occlusionStatus, kabsch, icp, alignWithBite, fitOcclusalFrame, fitSingleArchFrame, tiltFrame,
+  readMesh, cleanMesh, fillHoles, splitComponents, looksLikeDie, attachArch, guessRole, occlusionStatus, kabsch, icp, alignWithBite, fitOcclusalFrame, fitSingleArchFrame, tiltFrame,
   autoTrimLine, pathFromControlPoints, cutAlongTrim, autoHeight, extrudeToBase,
   defaultParams, buildModels, writeBinaryStl, writePly, writeObj,
 };

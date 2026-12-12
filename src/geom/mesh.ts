@@ -312,3 +312,20 @@ export function fillHoles(m: IndexedMesh, opts: { maxRatio?: number } = {}): { m
   }
   return { mesh: { positions: new Float32Array(pos), indices: Uint32Array.from(idx) }, filled: holes.length };
 }
+
+/** Connected pieces of a mesh (sharing vertices), largest (by triangles) first. */
+export function splitComponents(m: IndexedMesh): IndexedMesh[] {
+  const nv = m.positions.length / 3, I = m.indices;
+  const parent = new Int32Array(nv).map((_, i) => i);
+  const find = (x: number): number => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+  for (let t = 0; t < I.length / 3; t++) {
+    const a = find(I[3 * t]);
+    for (const v of [I[3 * t + 1], I[3 * t + 2]]) { const b = find(v); if (a !== b) parent[b] = a; }
+  }
+  const groups = new Map<number, number[]>();
+  for (let t = 0; t < I.length / 3; t++) {
+    const r = find(I[3 * t]);
+    const g = groups.get(r); if (g) g.push(I[3 * t], I[3 * t + 1], I[3 * t + 2]); else groups.set(r, [I[3 * t], I[3 * t + 1], I[3 * t + 2]]);
+  }
+  return [...groups.values()].sort((a, b) => b.length - a.length).map((tri) => compact(m.positions, tri));
+}

@@ -1,8 +1,9 @@
+import { kabsch } from '../geom/register';
 import { applyMat4, mat4, type Arch, type Frame, type IndexedMesh, type Vec3 } from '../geom/mesh';
 import type { Role } from '../geom/roles';
 import type { Backend } from './backend';
 import { el } from './app';
-import { biteMesh, bothArches, byRole as byRoleRaw, lowerMesh, presentArches, upperMesh, type AppState } from './state';
+import { biteMesh, bothArches, byRole as byRoleRaw, lowerMesh, presentArches, upperMesh, type AppState, type LoadedFile } from './state';
 import { S } from './strings.ko';
 import type { ViewportLike } from './viewport-types';
 
@@ -39,7 +40,7 @@ function resetDerived(c: Ctx) {
   s.margins = []; s.marginEdit = null;
 }
 
-const COLOR = { margin: 0xd61f69, loose: 0xbdbdbd, upper: 0xeadbc8, lower: 0xc8d6ea, bite: 0x9fcf9f, line: 0xff7a00, pick: 0x0077ff, bad: 0xff0000 };
+const COLOR = { die: { upper: 0xcdb79a, lower: 0x9fb3d1 }, margin: 0xd61f69, loose: 0xbdbdbd, upper: 0xeadbc8, lower: 0xc8d6ea, bite: 0x9fcf9f, line: 0xff7a00, pick: 0x0077ff, bad: 0xff0000 };
 
 const shownLoose = new Set<string>();
 
@@ -57,6 +58,47 @@ function showScans(c: Ctx, opts: { bite?: boolean } = {}) {
   c.viewport.setMesh('upper', upperMesh(s), COLOR.upper);
   c.viewport.setMesh('lower', lowerMesh(s), COLOR.lower);
   c.viewport.setMesh('bite', opts.bite ? biteMesh(s) : null, COLOR.bite, 0.6);
+  s.files.forEach((f, i) => {
+    if (f.role !== 'die') return;
+    const a = dieArch(f);
+    const id = `die-${i}`;
+    c.viewport.setMesh(id, a ? dieNow(s, f, a) : f.mesh, a ? COLOR.die[a] : COLOR.loose);
+    shownLoose.add(id);
+  });
+}
+
+/** The arch a die belongs to: its file's arch if it came inside a scan file, else where it was found to sit. */
+function dieArch(f: LoadedFile): Arch | null {
+  if (f.parent) return f.parent.role === 'upper' || f.parent.role === 'lower' ? f.parent.role : null;
+  return f.attach ?? null;
+}
+
+/** The die where its arch is now (after the arch was registered/moved in the occlusion step). */
+const diePose = new WeakMap<LoadedFile, { cur: IndexedMesh; mesh: IndexedMesh }>();
+function dieNow(s: AppState, f: LoadedFile, a: Arch): IndexedMesh {
+  const raw = byRoleRaw(s, a), cur = a === 'upper' ? upperMesh(s) : lowerMesh(s);
+  if (!raw || !cur || raw === cur) return f.mesh;
+  const hit = diePose.get(f);
+  if (hit && hit.cur === cur) return hit.mesh;
+  // cur is raw moved rigidly with the same vertex order: recover that motion from a few vertices
+  const n = raw.positions.length / 3, src: Vec3[] = [], dst: Vec3[] = [];
+  for (let k = 0; k < 40; k++) {
+    const v = Math.floor((k * n) / 40);
+    src.push([raw.positions[3 * v], raw.positions[3 * v + 1], raw.positions[3 * v + 2]]);
+    dst.push([cur.positions[3 * v], cur.positions[3 * v + 1], cur.positions[3 * v + 2]]);
+  }
+  const mesh = applyMat4(f.mesh, kabsch(src, dst));
+  diePose.set(f, { cur, mesh });
+  return mesh;
+}
+
+/** Dies loaded on their own: find the arch each sits on (again whenever roles change). */
+async function attachDies(c: Ctx) {
+  const s = c.state;
+  for (const f of s.files) {
+    if (f.role !== 'die' || f.parent) continue;
+    f.attach = await c.backend.call('attachArch', f.mesh, byRoleRaw(s, 'upper'), byRoleRaw(s, 'lower'));
+  }
 }
 
 const translate = (m: IndexedMesh, d: Vec3) => applyMat4(m, mat4([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, d[0], d[1], d[2], 1]));
@@ -70,6 +112,7 @@ function enableMove(c: Ctx, step: 'load' | 'occlusion') {
       const f = s.files.find((x) => x.role === id);
       if (!f) return;
       f.mesh = translate(f.mesh, d);
+      for (const g of s.files) if (g.role === 'die' && dieArch(g) === id) g.mesh = translate(g.mesh, d);
       resetDerived(c);
     } else {
       if (id === 'lower') s.aligned.lower = translate(lowerMesh(s)!, d);
@@ -123,16 +166,17 @@ const load: Step = {
     const list = el('div', { class: 'files' });
     c.state.files.forEach((f, i) => {
       const sel = el('select', { 'data-role': String(i) }) as HTMLSelectElement;
-      for (const r of ['upper', 'lower', 'bite', 'none'] as const) {
+      for (const r of ['upper', 'lower', 'bite', 'die', 'none'] as const) {
         const o = el('option', { value: r }, S.load.role[r]);
         if ((f.role ?? 'none') === r) o.setAttribute('selected', '');
         sel.append(o);
       }
       sel.onchange = () => {
         const r = sel.value === 'none' ? null : (sel.value as Role);
-        if (r) c.state.files.forEach((g) => { if (g.role === r) g.role = null; });
+        if (r && r !== 'die') c.state.files.forEach((g) => { if (g.role === r) g.role = null; });
         f.role = r;
         resetDerived(c);
+        void c.run(async () => { await attachDies(c); showScans(c, { bite: true }); });
         showScans(c, { bite: true });
         enableMove(c, 'load');
         c.viewport.fit();
@@ -159,13 +203,30 @@ const load: Step = {
     c.setStatus(S.load.reading);
     for (const f of files) {
       const raw = await c.backend.call('readMesh', f.buffer, f.name);
-      const cleaned = await c.backend.call('cleanMesh', raw, {});
+      // keep every piece for now: a die/abutment inside the scan file may be small next to the scan
+      const cleaned = await c.backend.call('cleanMesh', raw, { minIslandRatio: 0 });
+      const parts = await c.backend.call('splitComponents', cleaned);
+      const main = parts[0];
+      const dies: IndexedMesh[] = [];
+      for (const p of parts.slice(1)) if (await c.backend.call('looksLikeDie', p)) dies.push(p);
+      // a file that is itself one closed tooth-sized piece is a die
+      if (!dies.length && parts.length === 1 && await c.backend.call('looksLikeDie', main)) {
+        c.state.files.push({ name: f.name, mesh: main, role: 'die' });
+        continue;
+      }
+      // other small loose bits (scan debris) are dropped: keep pieces ≥ 2% of the scan
+      const keep = parts.filter((p, i) => i === 0 || (!dies.includes(p) && p.indices.length >= 0.02 * main.indices.length));
+      let scan = keep.length === 1 ? main : await c.backend.call('cleanMesh', mergeMeshes(keep), {});
       // gaps the scanner missed inside the scan are closed right away; the outer edge stays open
-      const { mesh, filled } = await c.backend.call('fillHoles', cleaned, {});
+      const { mesh, filled } = await c.backend.call('fillHoles', scan, {});
+      scan = mesh;
       let role = await c.backend.call('guessRole', f.name);
       if (role && c.state.files.some((g) => g.role === role)) role = null;
-      c.state.files.push({ name: f.name, mesh, role, holesFilled: filled });
+      const entry: LoadedFile = { name: f.name, mesh: scan, role, holesFilled: filled };
+      c.state.files.push(entry);
+      dies.forEach((d, k) => c.state.files.push({ name: S.load.dieOf(f.name, k + 1), mesh: d, role: 'die', parent: entry }));
     }
+    await attachDies(c);
     resetDerived(c);
     c.setStatus('');
     showScans(c, { bite: true });
@@ -625,6 +686,10 @@ async function build(c: Ctx) {
     height: { upper: s.height.upper.auto ? 'auto' as const : s.height.upper.value, lower: s.height.lower.auto ? 'auto' as const : s.height.lower.value },
     margins: s.margins.filter((m) => m.line).map((m) => ({ arch: m.arch, pathVerts: m.line!.pathVerts })),
     ditch: s.ditch,
+    dies: s.files.flatMap((f) => {
+      const a = f.role === 'die' ? dieArch(f) : null;
+      return a && presentArches(s).includes(a) ? [{ arch: a, mesh: dieNow(s, f, a) }] : [];
+    }),
     hollow: s.hollow, hinge: null, // the user does not use the printed hinge (2026-12-12)
   };
   try {
@@ -682,3 +747,16 @@ const exportStep: Step = {
 };
 
 export const STEPS: Step[] = [load, occlusion, margin, base, hollow, exportStep];
+
+function mergeMeshes(parts: IndexedMesh[]): IndexedMesh {
+  let nv = 0, ni = 0;
+  for (const p of parts) { nv += p.positions.length; ni += p.indices.length; }
+  const pos = new Float32Array(nv), idx = new Uint32Array(ni);
+  let o = 0, oi = 0;
+  for (const p of parts) {
+    pos.set(p.positions, o);
+    for (let k = 0; k < p.indices.length; k++) idx[oi + k] = p.indices[k] + o / 3;
+    o += p.positions.length; oi += p.indices.length;
+  }
+  return { positions: pos, indices: idx };
+}

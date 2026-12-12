@@ -1,4 +1,5 @@
-export type Role = 'upper' | 'lower' | 'bite';
+/** die = a separately scanned die / abutment that is merged into the model of the arch it belongs to */
+export type Role = 'upper' | 'lower' | 'bite' | 'die';
 
 const KEYWORDS: [Role, string[]][] = [
   ['bite', ['bite', 'occlusion', 'occlusal', 'buccal', '교합', 'bitescan']],

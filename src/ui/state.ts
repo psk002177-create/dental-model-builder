@@ -5,7 +5,13 @@ import { DEFAULT_HOLLOW, type HollowParams } from '../geom/hollow';
 import { DEFAULT_DITCH, type DitchParams } from '../geom/ditch';
 import { DEFAULT_HINGE, type HingeParams } from '../geom/hinge';
 
-export interface LoadedFile { name: string; mesh: IndexedMesh; role: Role | null; holesFilled?: number }
+export interface LoadedFile {
+  name: string; mesh: IndexedMesh; role: Role | null; holesFilled?: number;
+  /** die that came inside another file: it belongs to that file's arch */
+  parent?: LoadedFile;
+  /** die loaded on its own: the arch it was found to sit on */
+  attach?: Arch | null;
+}
 export interface MarginState { arch: Arch; points: Vec3[]; line: TrimLine | null }
 export interface TrimState { mode: 'auto' | 'manual'; inset: number; line: TrimLine | null; points: Vec3[] }
 export interface HeightState { auto: boolean; value: number }

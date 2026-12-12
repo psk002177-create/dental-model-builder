@@ -217,7 +217,12 @@ export function extrudeToBase(cut: IndexedMesh, frame: Frame, arch: Arch, height
     const q = transformPoint(T, cut.positions.subarray(3 * v, 3 * v + 3));
     return [q[0], q[1]] as P2;
   });
-  const M = Math.min(4000, Math.max(64, Math.round(n / 2)));
+  // floor outline points every ~0.5 mm: fine enough for the shape, coarse enough that smoothing evens out scan raggedness
+  // (length measured on a smoothed copy so a zigzag scan edge does not count as a long outline)
+  let rough = proj;
+  for (let it = 0; it < 20; it++) rough = laplace(rough, 0.5);
+  const roughLen = rough.reduce((acc, p, i) => { const q = rough[(i + 1) % rough.length]; return acc + Math.hypot(q[0] - p[0], q[1] - p[1]); }, 0);
+  const M = Math.min(4000, Math.max(64, Math.round(roughLen / 0.5)));
   const { poly: start, param } = resample(proj, M);
   let poly = start;
   let faces = triangulate(poly);
@@ -232,7 +237,7 @@ export function extrudeToBase(cut: IndexedMesh, frame: Frame, arch: Arch, height
   if (!faces) throw new Error('바닥 외곽선이 꼬여서 베이스를 만들 수 없습니다. 다듬는 선을 수정해 주세요');
 
   // a few more smoothing passes so the wall below the rim is an even curve, not the scan's ragged edge
-  for (let it = 0; it < 30; it++) {
+  for (let it = 0; it < 80; it++) {
     const cand = smooth(poly);
     if (!isSimplePolygon(cand)) break;
     poly = cand;

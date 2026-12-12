@@ -5,7 +5,8 @@ export const S = {
   next: '다음',
   load: {
     drop: '상악·하악·교합 스캔 파일을 여기에 끌어다 놓거나 클릭해서 선택하세요 (STL, PLY, OBJ)',
-    role: { upper: '상악', lower: '하악', bite: '교합', none: '사용 안 함' },
+    role: { upper: '상악', lower: '하악', bite: '교합', die: '지대치', none: '사용 안 함' },
+    dieOf: (name: string, n: number) => `${name} · 지대치 ${n}`,
     needBoth: '상악 또는 하악 파일이 필요합니다. 파일 옆에서 상악/하악을 골라주세요.',
     pickRole: '회색 모델은 아직 상악/하악이 정해지지 않았습니다. 파일 옆에서 골라주세요.',
     moveHelp: '모델을 왼쪽 버튼으로 끌면 옮겨집니다 · 오른쪽 버튼: 회전 · 휠 버튼: 화면 이동 · 휠: 확대',

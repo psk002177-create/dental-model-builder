@@ -1,0 +1,48 @@
+import { beforeAll, expect, it } from 'vitest';
+import { synthArch } from '../fixtures/synth';
+import { attachArch, looksLikeDie } from '../../src/geom/die';
+import { buildModels, defaultParams } from '../../src/geom/pipeline';
+import { fromManifold, getManifold, lib, toManifold, validateForPrint } from '../../src/geom/manifold';
+import { toFrame } from '../../src/geom/frame';
+import { transformPoint, type IndexedMesh } from '../../src/geom/mesh';
+
+beforeAll(async () => { await getManifold(); });
+
+/** a closed box standing on the top of the lower arch's front, its root reaching far below the model floor */
+function dieOn(lower: IndexedMesh): IndexedMesh {
+  const P = lower.positions;
+  let top = 0;
+  for (let v = 0; v < P.length / 3; v++) if (P[3 * v + 2] > P[3 * top + 2]) top = v;
+  const c = [P[3 * top], P[3 * top + 1], P[3 * top + 2]];
+  return fromManifold(lib().Manifold.cube([4, 4, 40], true).translate([c[0], c[1], c[2] + 3 - 20]));
+}
+
+it('a small closed piece looks like a die; an open arch scan does not', () => {
+  const lower = synthArch({ arch: 'lower' });
+  expect(looksLikeDie(dieOn(lower))).toBe(true);
+  expect(looksLikeDie(lower)).toBe(false);
+});
+
+it('a die is attached to the arch it sits on', () => {
+  const upper = synthArch({ arch: 'upper' }), lower = synthArch({ arch: 'lower' });
+  expect(attachArch(dieOn(lower), upper, lower)).toBe('lower');
+  expect(attachArch(dieOn(lower), null, lower)).toBe('lower');
+});
+
+it('a die is merged into its model as one printable piece, cut flat at the floor', async () => {
+  const lower = synthArch({ arch: 'lower' });
+  const die = dieOn(lower);
+  const p = defaultParams(null, lower);
+  const out = (await buildModels(null, lower, { ...p, hinge: null, dies: [{ arch: 'lower', mesh: die }] })).lower!;
+  expect(validateForPrint(toManifold(out)).ok).toBe(true);
+  const T = toFrame(p.frame);
+  let minZ = Infinity, maxZ = -Infinity;
+  for (let v = 0; v < out.positions.length / 3; v++) { const z = transformPoint(T, out.positions.subarray(3 * v, 3 * v + 3))[2]; minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z); }
+  let dieTop = -Infinity;
+  for (let v = 0; v < die.positions.length / 3; v++) dieTop = Math.max(dieTop, transformPoint(T, die.positions.subarray(3 * v, 3 * v + 3))[2]);
+  expect(maxZ).toBeCloseTo(dieTop, 3); // the die is in the model
+  const plain = (await buildModels(null, lower, { ...p, hinge: null })).lower!;
+  let plainMin = Infinity;
+  for (let v = 0; v < plain.positions.length / 3; v++) plainMin = Math.min(plainMin, transformPoint(T, plain.positions.subarray(3 * v, 3 * v + 3))[2]);
+  expect(minZ).toBeGreaterThan(plainMin - 1e-3); // nothing sticks out under the floor
+}, 120000);
