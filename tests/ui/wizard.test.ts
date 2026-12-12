@@ -97,3 +97,53 @@ it('shows a loaded scan right away even when its name gives no role', async () =
   expect(shown.size).toBe(1);
   expect(fitted).toBeGreaterThan(0);
 }, 60000);
+
+it('a loaded scan can be removed, and its mesh leaves the view', async () => {
+  const { NullViewport } = await import('../../src/ui/viewport-types');
+  const shown = new Map<string, unknown>();
+  class SpyViewport extends NullViewport {
+    setMesh(id: string, m: unknown) { if (m) shown.set(id, m); else shown.delete(id); }
+  }
+  const root = document.createElement('div');
+  document.body.appendChild(root);
+  const app = createApp(root, { backend: new InlineBackend(), viewport: new SpyViewport() });
+  await app.addFiles([
+    { name: 'UpperJaw.stl', buffer: writeBinaryStl(synthArch({ arch: 'upper' })) },
+    { name: 'scan.stl', buffer: writeBinaryStl(synthArch({ arch: 'lower' })) },
+  ]);
+  expect(shown.has('upper')).toBe(true);
+  expect(root.querySelectorAll('button[data-act="remove"]').length).toBe(2);
+  root.querySelector<HTMLButtonElement>('button[data-act="remove"][data-i="0"]')!.click();
+  expect(app.state.files.map((f) => f.name)).toEqual(['scan.stl']);
+  expect(shown.has('upper')).toBe(false);
+  expect(shown.size).toBe(1);
+  expect(root.querySelectorAll('button[data-act="remove"]').length).toBe(1);
+}, 60000);
+
+it('right-click never opens the browser menu anywhere in the app', () => {
+  const root = document.createElement('div');
+  document.body.appendChild(root);
+  createApp(root, { backend: new InlineBackend() });
+  for (const target of [root.querySelector('.view')!, root.querySelector('.panel')!, root]) {
+    const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 });
+    target.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true);
+  }
+});
+
+it('clicking a step in the top bar jumps there, walking through the steps between', async () => {
+  const root = document.createElement('div');
+  document.body.appendChild(root);
+  const app = createApp(root, { backend: new InlineBackend() });
+  const tab = (i: number) => root.querySelector<HTMLElement>(`nav.steps [data-step="${i}"]`)!;
+  tab(3).click();
+  await app.whenIdle(); await new Promise((r) => setTimeout(r, 0));
+  expect(app.step).toBe(0); // nothing loaded: can't leave step 1
+  await app.addFiles([{ name: 'LowerJaw.stl', buffer: writeBinaryStl(synthArch({ arch: 'lower' })) }]);
+  tab(3).click();
+  for (let k = 0; k < 50 && app.step !== 3; k++) { await app.whenIdle(); await new Promise((r) => setTimeout(r, 10)); }
+  expect(app.step).toBe(3);
+  tab(0).click();
+  for (let k = 0; k < 50 && app.step !== 0; k++) { await app.whenIdle(); await new Promise((r) => setTimeout(r, 10)); }
+  expect(app.step).toBe(0);
+}, 120000);

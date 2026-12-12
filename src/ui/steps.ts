@@ -136,7 +136,16 @@ const load: Step = {
         c.viewport.fit();
         c.refresh();
       };
-      list.append(el('div', { class: 'file' }, el('span', {}, f.name), sel));
+      const rm = el('button', { 'data-act': 'remove', 'data-i': String(i), title: S.load.remove }, '✕');
+      rm.onclick = () => {
+        c.state.files.splice(i, 1);
+        resetDerived(c);
+        showScans(c, { bite: true });
+        enableMove(c, 'load');
+        if (c.state.files.length) c.viewport.fit();
+        c.refresh();
+      };
+      list.append(el('div', { class: 'file' }, el('span', {}, f.name), sel, rm));
     });
     const hint = !load.canNext(c) ? S.load.needBoth : c.state.files.some((f) => !f.role) ? S.load.pickRole : '';
     return el('div', {}, drop, input, list, el('p', { class: 'hint' }, hint), el('p', { class: 'hint' }, S.load.moveHelp));

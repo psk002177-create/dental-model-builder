@@ -29,6 +29,11 @@ export function createApp(root: HTMLElement, deps: AppDeps) {
   const nextBtn = el('button', { 'data-act': 'next', class: 'primary' }, S.next);
   panel.append(body, status, el('div', { class: 'nav' }, prevBtn, nextBtn));
   root.append(bar, el('main', {}, view, panel));
+  // right button rotates the view: the browser's own menu must never open inside the app
+  root.addEventListener('contextmenu', (e) => {
+    const t = e.target as Element | null;
+    if (!t?.closest?.('input, textarea')) e.preventDefault();
+  });
   const viewport = typeof deps.viewport === 'function' ? deps.viewport(view) : deps.viewport ?? new NullViewport();
 
   const ctx: Ctx = {
@@ -47,7 +52,11 @@ export function createApp(root: HTMLElement, deps: AppDeps) {
   deps.backend.onProgress = (s, pct) => ctx.setStatus(`${S.export.building} ${pct}%`);
 
   function render() {
-    bar.replaceChildren(...S.steps.map((t, i) => el('span', { class: i === step ? 'on' : i < step ? 'done' : '' }, `${i + 1} ${t}`)));
+    bar.replaceChildren(...S.steps.map((t, i) => {
+      const tab = el('button', { 'data-step': String(i), class: i === step ? 'on' : i < step ? 'done' : '' }, `${i + 1} ${t}`);
+      tab.onclick = () => void jump(i);
+      return tab;
+    }));
     body.replaceChildren(STEPS[step].render(ctx));
     status.textContent = state.error ? state.error.message : state.status;
     status.className = state.error ? 'status error' : 'status';
@@ -64,6 +73,13 @@ export function createApp(root: HTMLElement, deps: AppDeps) {
     render();
     if (STEPS[step].enter) await ctx.run(() => STEPS[step].enter!(ctx));
     render();
+  }
+
+  /** Top-bar jump: back goes straight there; forward walks each step (so each one computes its defaults) and stops where a step can't continue. */
+  async function jump(i: number) {
+    await busy;
+    if (i <= step) { if (i !== step) await goto(i); return; }
+    while (step < i && STEPS[step].canNext(ctx) && !state.error) await goto(step + 1);
   }
 
   prevBtn.onclick = () => goto(Math.max(0, step - 1));

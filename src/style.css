@@ -2,9 +2,10 @@
 html, body, #app { margin: 0; height: 100%; font-family: system-ui, "Malgun Gothic", sans-serif; color: #1f2937; }
 #app { display: flex; flex-direction: column; }
 .steps { display: flex; gap: 4px; padding: 8px 12px; background: #111827; }
-.steps span { padding: 6px 12px; border-radius: 6px; color: #9ca3af; font-size: 14px; }
-.steps span.on { background: #2563eb; color: #fff; }
-.steps span.done { color: #e5e7eb; }
+.steps button { padding: 6px 12px; border-radius: 6px; color: #9ca3af; font-size: 14px; background: none; border: 0; cursor: pointer; }
+.steps button:hover { background: #1f2937; }
+.steps button.on { background: #2563eb; color: #fff; }
+.steps button.done { color: #e5e7eb; }
 main { flex: 1; display: flex; min-height: 0; }
 .view { flex: 1; position: relative; min-width: 0; }
 .view canvas { display: block; }
