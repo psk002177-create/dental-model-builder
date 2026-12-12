@@ -19,6 +19,8 @@ export interface ViewportLike {
   /** screen-space distance (px) from a pointer event to a world point */
   screenDistance(ev: PointerEvent | MouseEvent, p: Vec3): number;
   interaction: Interaction | null;
+  /** left-drag moves these meshes in the screen plane; onMoved gets the world-space translation on release */
+  setMovable(ids: string[] | null, onMoved: ((id: string, delta: Vec3) => void) | null): void;
 }
 
 export class NullViewport implements ViewportLike {
@@ -29,4 +31,5 @@ export class NullViewport implements ViewportLike {
   setClip() {}
   fit() {}
   screenDistance() { return Infinity; }
+  setMovable(_ids?: string[] | null, _onMoved?: ((id: string, delta: Vec3) => void) | null) {}
 }

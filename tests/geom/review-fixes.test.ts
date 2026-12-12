@@ -26,11 +26,11 @@ describe('review fixes', () => {
     const { p, out } = await build(up, lo);
     for (const arch of ['upper', 'lower'] as Arch[]) {
       const src = arch === 'upper' ? up : lo;
-      const cut = cutAlongTrim(src, p.trim[arch], p.frame, arch);
+      const cut = cutAlongTrim(src, p.trim[arch]!, p.frame, arch);
       const solid = extrudeToBase(cut, p.frame, arch, autoHeight(cut, p.frame, arch));
       const vents = ventPlacements(toManifold(solid), p.frame, arch, DEFAULT_HOLLOW);
       expect(vents.length).toBe(2);
-      const q = new SurfaceQuery(out[arch]);
+      const q = new SurfaceQuery(out[arch]!);
       for (const v of vents) {
         // from outside, along the vent axis: the first surface hit must lie past the wall
         const start = new Vector3(...v.center).addScaledVector(new Vector3(...v.axis), -15);
@@ -42,14 +42,14 @@ describe('review fixes', () => {
 
   it('hinge stays attached when the upper scan ends 4mm earlier', async () => {
     const { out } = await build(synthArch({ arch: 'upper', shortenMm: { left: 4, right: 4 } }), synthArch({ arch: 'lower' }));
-    expect(pieces(out.upper)).toBe(1);
-    expect(pieces(out.lower)).toBe(1);
+    expect(pieces(out.upper!)).toBe(1);
+    expect(pieces(out.lower!)).toBe(1);
   }, 120000);
 
   it('hinge stays attached when one lower distal end is 6mm shorter', async () => {
     const { out } = await build(synthArch({ arch: 'upper' }), synthArch({ arch: 'lower', shortenMm: { right: 6 } }));
-    expect(pieces(out.upper)).toBe(1);
-    expect(pieces(out.lower)).toBe(1);
+    expect(pieces(out.upper!)).toBe(1);
+    expect(pieces(out.lower!)).toBe(1);
   }, 120000);
 
   it('validateForPrint rejects a model in two pieces and says where', () => {
@@ -68,8 +68,8 @@ describe('review fixes', () => {
     { const x = one.indices[1]; one.indices[1] = one.indices[2]; one.indices[2] = x; }
     for (const bad of [flipped, cleanMesh(one)]) {
       const { out } = await build(synthArch({ arch: 'upper' }), bad);
-      expect(validateForPrint(toManifold(out.lower)).ok).toBe(true);
-      expect(signedVolume(out.lower)).toBeGreaterThan(0);
+      expect(validateForPrint(toManifold(out.lower!)).ok).toBe(true);
+      expect(signedVolume(out.lower!)).toBeGreaterThan(0);
     }
   }, 120000);
 
@@ -91,7 +91,7 @@ describe('review fixes', () => {
   it('base walls do not pierce the scan on an undercut arch', async () => {
     const up = synthArch({ arch: 'upper', undercut: true }), lo = synthArch({ arch: 'lower', undercut: true });
     const { out } = await build(up, lo);
-    expect(pieces(out.lower)).toBe(1);
+    expect(pieces(out.lower!)).toBe(1);
   }, 120000);
 });
 

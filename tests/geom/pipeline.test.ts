@@ -8,7 +8,7 @@ import { synthArch } from '../fixtures/synth';
 import { geodesicFromBoundary } from '../../src/geom/trim';
 
 const up = synthArch({ arch: 'upper' }), lo = synthArch({ arch: 'lower' });
-let out: Record<Arch, IndexedMesh>;
+let out: Partial<Record<Arch, IndexedMesh>>;
 const steps: string[] = [];
 
 beforeAll(async () => {
@@ -19,15 +19,15 @@ beforeAll(async () => {
 
 describe('pipeline', () => {
   it('end to end on synthetic arches', () => {
-    expect(validateForPrint(toManifold(out.upper)).ok).toBe(true);
-    expect(validateForPrint(toManifold(out.lower)).ok).toBe(true);
+    expect(validateForPrint(toManifold(out.upper!)).ok).toBe(true);
+    expect(validateForPrint(toManifold(out.lower!)).ok).toBe(true);
     expect(steps.length).toBeGreaterThan(3);
   });
 
   it('occlusion preserved', () => {
     const T = toFrame(fitOcclusalFrame(up, lo));
     for (const [arch, src] of [['upper', up], ['lower', lo]] as const) {
-      const q = new SurfaceQuery(out[arch]);
+      const q = new SurfaceQuery(out[arch]!);
       let checked = 0;
       const g = geodesicFromBoundary(src);
       for (let v = 0; v < src.positions.length / 3; v += 7) {
@@ -38,5 +38,21 @@ describe('pipeline', () => {
       }
       expect(checked).toBeGreaterThan(100);
     }
+  });
+});
+
+describe('single arch', () => {
+  it('builds a lower-only model without a hinge', async () => {
+    const lower = synthArch({ arch: 'lower' });
+    const p = defaultParams(null, lower);
+    const r = await buildModels(null, lower, p);
+    expect(r.upper).toBeUndefined();
+    expect(validateForPrint(toManifold(r.lower!)).ok).toBe(true);
+  });
+  it('builds an upper-only model', async () => {
+    const upper = synthArch({ arch: 'upper' });
+    const r = await buildModels(upper, null, defaultParams(upper, null));
+    expect(r.lower).toBeUndefined();
+    expect(validateForPrint(toManifold(r.upper!)).ok).toBe(true);
   });
 });

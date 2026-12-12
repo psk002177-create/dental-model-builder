@@ -1,7 +1,7 @@
 import {
   AmbientLight, BufferAttribute, BufferGeometry, Color, DirectionalLight, DoubleSide, Group, LineBasicMaterial, LineLoop,
   Mesh, MeshStandardMaterial, Plane, PerspectiveCamera, Raycaster, Scene, Sphere, SphereGeometry, Vector2, Vector3, WebGLRenderer,
-  Box3, InstancedMesh, Matrix4, MeshBasicMaterial,
+  Box3, InstancedMesh, Matrix4, MeshBasicMaterial, MOUSE,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { acceleratedRaycast, computeBoundsTree } from 'three-mesh-bvh';
@@ -21,6 +21,19 @@ export class Viewport implements ViewportLike {
   private overlays = new Map<string, Group>();
   private clip: Plane[] = [];
   private ray = new Raycaster();
+  private movable: Set<string> = new Set();
+  private onMoved: ((id: string, delta: Vec3) => void) | null = null;
+
+  setMovable(ids: string[] | null, onMoved: ((id: string, delta: Vec3) => void) | null) {
+    this.movable = new Set(ids ?? []);
+    this.onMoved = onMoved;
+  }
+
+  private rayFrom(ev: PointerEvent | MouseEvent) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.ray.setFromCamera(new Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1), this.camera);
+    return this.ray.ray;
+  }
 
   constructor(private host: HTMLElement) {
     this.renderer = new WebGLRenderer({ antialias: true });
@@ -34,6 +47,8 @@ export class Viewport implements ViewportLike {
     key.position.set(1, 1, 2);
     this.scene.add(this.camera);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    // right = rotate, wheel button = pan, wheel = zoom; left is free for moving scans and picking
+    this.controls.mouseButtons = { LEFT: null as unknown as MOUSE, MIDDLE: MOUSE.PAN, RIGHT: MOUSE.ROTATE };
     new ResizeObserver(() => this.resize()).observe(host);
     this.resize();
     this.bindPointer();
@@ -121,8 +136,7 @@ export class Viewport implements ViewportLike {
   }
 
   private pick(ev: PointerEvent | MouseEvent): Hit | null {
-    const r = this.renderer.domElement.getBoundingClientRect();
-    this.ray.setFromCamera(new Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1), this.camera);
+    this.rayFrom(ev);
     (this.ray as unknown as { firstHitOnly: boolean }).firstHitOnly = true;
     const hits = this.ray.intersectObjects([...this.meshes.values()], false)
       .filter((h) => !this.clip.length || this.clip[0].distanceToPoint(h.point) >= 0);
@@ -133,23 +147,53 @@ export class Viewport implements ViewportLike {
 
   private bindPointer() {
     const c = this.renderer.domElement;
-    let dragging = false, downAt: [number, number] | null = null;
+    let dragging = false, downAt: [number, number] | null = null, rightAt: [number, number] | null = null;
+    let move: { mesh: Mesh; plane: Plane; start: Vector3 } | null = null;
     c.addEventListener('pointerdown', (ev) => {
+      if (ev.button === 2) { rightAt = [ev.clientX, ev.clientY]; return; }
+      if (ev.button !== 0) return;
       downAt = [ev.clientX, ev.clientY];
-      if (ev.button === 0 && this.interaction?.down?.(this.pick(ev), ev)) {
+      const hit = this.pick(ev);
+      if (this.interaction?.down?.(hit, ev)) {
         dragging = true;
-        this.controls.enabled = false;
+        c.setPointerCapture(ev.pointerId);
+        return;
+      }
+      if (hit && this.movable.has(hit.id)) {
+        const mesh = this.meshes.get(hit.id)!;
+        const start = new Vector3(...hit.point);
+        const normal = this.camera.getWorldDirection(new Vector3());
+        move = { mesh, start, plane: new Plane().setFromNormalAndCoplanarPoint(normal, start) };
         c.setPointerCapture(ev.pointerId);
       }
     });
-    c.addEventListener('pointermove', (ev) => { if (dragging) this.interaction?.move?.(this.pick(ev)); });
+    c.addEventListener('pointermove', (ev) => {
+      if (dragging) { this.interaction?.move?.(this.pick(ev)); return; }
+      if (move) {
+        const p = this.rayFrom(ev).intersectPlane(move.plane, new Vector3());
+        if (p) move.mesh.position.copy(p.sub(move.start));
+      }
+    });
     c.addEventListener('pointerup', (ev) => {
-      if (dragging) { dragging = false; this.controls.enabled = true; this.interaction?.up?.(); return; }
+      if (dragging) { dragging = false; this.interaction?.up?.(); return; }
+      if (move) {
+        const d = move.mesh.position.clone();
+        const id = move.mesh.userData.id as string;
+        move.mesh.position.set(0, 0, 0);
+        move = null;
+        if (d.length() > 1e-6) { this.onMoved?.(id, [d.x, d.y, d.z]); return; }
+      }
       if (ev.button === 0 && downAt && Math.hypot(ev.clientX - downAt[0], ev.clientY - downAt[1]) < 4) {
         const h = this.pick(ev);
         if (h) this.interaction?.click?.(h);
       }
     });
-    c.addEventListener('contextmenu', (ev) => { if (this.interaction?.context) { ev.preventDefault(); this.interaction.context(this.pick(ev), ev); } });
+    // right button rotates; only a right click without dragging counts as a context action (e.g. delete a point)
+    c.addEventListener('contextmenu', (ev) => {
+      ev.preventDefault();
+      const still = rightAt && Math.hypot(ev.clientX - rightAt[0], ev.clientY - rightAt[1]) < 4;
+      rightAt = null;
+      if (still && this.interaction?.context) this.interaction.context(this.pick(ev), ev);
+    });
   }
 }

@@ -32,3 +32,22 @@ it('frame matrices are inverse and tilt rotates z', () => {
   const t = tiltFrame(f, 10, 0);
   expect(Math.abs(ang(t.z, f.z) - 10)).toBeLessThan(1e-6);
 });
+
+it('fits the occlusal plane from a single arch', async () => {
+  const { fitSingleArchFrame } = await import('../../src/geom/frame');
+  const c = Math.cos(0.5), s = Math.sin(0.5), c2 = Math.cos(-0.4), s2 = Math.sin(-0.4);
+  const R = mulMat4(mat4([1, 0, 0, 0, 0, c2, s2, 0, 0, -s2, c2, 0, 3, 8, -20, 1]), mat4([c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]));
+  const o = transformPoint(R, [0, 0, 0]);
+  const ez = transformPoint(R, [0, 0, 1]).map((v, i) => v - o[i]) as Vec3;
+  const ey = transformPoint(R, [0, 1, 0]).map((v, i) => v - o[i]) as Vec3;
+  for (const arch of ['upper', 'lower'] as const) {
+    const f = fitSingleArchFrame(applyMat4(synthArch({ arch }), R), arch);
+    expect(ang(f.z, ez), arch).toBeLessThan(3);
+    expect(signedDot(f.z, ez), arch).toBeGreaterThan(0);
+    expect(ang(f.y, ey), arch).toBeLessThan(5);
+    expect(signedDot(f.y, ey), arch).toBeGreaterThan(0);
+    // plane passes near the cusp tips (synthetic tips at |z| ≈ 0.1)
+    const d = (f.origin[0] - o[0]) * ez[0] + (f.origin[1] - o[1]) * ez[1] + (f.origin[2] - o[2]) * ez[2];
+    expect(Math.abs(d), arch).toBeLessThan(1);
+  }
+});

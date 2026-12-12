@@ -1,8 +1,8 @@
-import { applyMat4, type Arch, type Frame, type IndexedMesh, type Vec3 } from '../geom/mesh';
+import { applyMat4, mat4, type Arch, type Frame, type IndexedMesh, type Vec3 } from '../geom/mesh';
 import type { Role } from '../geom/roles';
 import type { Backend } from './backend';
 import { el } from './app';
-import { biteMesh, byRole as byRoleRaw, lowerMesh, upperMesh, type AppState } from './state';
+import { biteMesh, bothArches, byRole as byRoleRaw, lowerMesh, presentArches, upperMesh, type AppState } from './state';
 import { S } from './strings.ko';
 import type { ViewportLike } from './viewport-types';
 
@@ -39,13 +39,42 @@ function resetDerived(c: Ctx) {
 }
 
 const COLOR = { upper: 0xeadbc8, lower: 0xc8d6ea, bite: 0x9fcf9f, line: 0xff7a00, pick: 0x0077ff, bad: 0xff0000 };
-const ARCHES: Arch[] = ['upper', 'lower'];
 
 function showScans(c: Ctx, opts: { bite?: boolean } = {}) {
   const s = c.state;
   c.viewport.setMesh('upper', upperMesh(s), COLOR.upper);
   c.viewport.setMesh('lower', lowerMesh(s), COLOR.lower);
   c.viewport.setMesh('bite', opts.bite ? biteMesh(s) : null, COLOR.bite, 0.6);
+}
+
+const translate = (m: IndexedMesh, d: Vec3) => applyMat4(m, mat4([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, d[0], d[1], d[2], 1]));
+
+/** Left-drag moves scans. Load step: any file (moves the file itself). Occlusion step: lower and bite only. */
+function enableMove(c: Ctx, step: 'load' | 'occlusion') {
+  const s = c.state;
+  const ids = step === 'load' ? (['upper', 'lower', 'bite'] as const).filter((r) => byRoleRaw(s, r)) : (['lower', 'bite'] as const).filter((r) => byRoleRaw(s, r));
+  c.viewport.setMovable([...ids], (id, d) => {
+    if (step === 'load') {
+      const f = s.files.find((x) => x.role === id);
+      if (!f) return;
+      f.mesh = translate(f.mesh, d);
+      resetDerived(c);
+    } else {
+      if (id === 'lower') s.aligned.lower = translate(lowerMesh(s)!, d);
+      if (id === 'bite') s.aligned.bite = translate(biteMesh(s)!, d);
+      invalidate(c);
+      for (const a of ['upper', 'lower'] as const) { s.trim[a].line = null; s.trim[a].points = []; }
+      s.frameBase = null;
+      void c.run(async () => {
+        if (bothArches(s)) {
+          s.occlusion = await c.backend.call('occlusionStatus', upperMesh(s)!, lowerMesh(s)!);
+          if (!s.occlusion.inOcclusion) s.alignMsg = '';
+        }
+      });
+    }
+    showScans(c, { bite: true });
+    c.refresh();
+  });
 }
 
 function clearOverlays(c: Ctx) {
@@ -97,9 +126,9 @@ const load: Step = {
       list.append(el('div', { class: 'file' }, el('span', {}, f.name), sel));
     });
     const hint = load.canNext(c) ? '' : S.load.needBoth;
-    return el('div', {}, drop, input, list, el('p', { class: 'hint' }, hint));
+    return el('div', {}, drop, input, list, el('p', { class: 'hint' }, hint), el('p', { class: 'hint' }, S.load.moveHelp));
   },
-  canNext: (c) => !!upperMesh(c.state) && !!lowerMesh(c.state),
+  canNext: (c) => !!upperMesh(c.state) || !!lowerMesh(c.state),
   async addFiles(c, files) {
     c.setStatus(S.load.reading);
     for (const f of files) {
@@ -112,9 +141,11 @@ const load: Step = {
     resetDerived(c);
     c.setStatus('');
     showScans(c, { bite: true });
+    enableMove(c, 'load');
     c.viewport.fit();
   },
-  enter: async (c) => { clearOverlays(c); showScans(c, { bite: true }); },
+  enter: async (c) => { clearOverlays(c); showScans(c, { bite: true }); enableMove(c, 'load'); },
+  leave: (c) => c.viewport.setMovable(null, null),
 };
 
 // ---------- 2 교합 ----------
@@ -130,6 +161,8 @@ const occlusion: Step = {
     const s = c.state;
     clearOverlays(c);
     showScans(c, { bite: !!biteMesh(s) });
+    if (!bothArches(s)) return;
+    enableMove(c, 'occlusion');
     c.setStatus(S.occlusion.checking);
     s.occlusion = await c.backend.call('occlusionStatus', upperMesh(s)!, lowerMesh(s)!);
     c.setStatus('');
@@ -145,11 +178,13 @@ const occlusion: Step = {
       },
     };
   },
-  leave: (c) => { c.viewport.interaction = null; c.viewport.setPoints('picks', [], 0); c.viewport.setClip(null); },
+  leave: (c) => { c.viewport.interaction = null; c.viewport.setMovable(null, null); c.viewport.setPoints('picks', [], 0); c.viewport.setClip(null); },
   render(c) {
     const s = c.state;
     const out = el('div', {});
+    if (!bothArches(s)) return el('div', {}, el('p', {}, S.occlusion.single));
     if (!s.occlusion) return out;
+    out.append(el('p', { class: 'hint' }, S.occlusion.moveHelp));
     if (s.occlusion.inOcclusion) {
       out.append(el('p', {}, S.occlusion.ok));
     } else {
@@ -176,7 +211,7 @@ const occlusion: Step = {
     out.append(el('label', { class: 'field' }, clip, el('span', {}, S.occlusion.section)));
     return out;
   },
-  canNext: (c) => !!c.state.occlusion && (c.state.occlusion.inOcclusion || !!c.state.alignMsg),
+  canNext: (c) => !bothArches(c.state) || (!!c.state.occlusion && (c.state.occlusion.inOcclusion || !!c.state.alignMsg)),
 };
 
 async function align(c: Ctx) {
@@ -247,13 +282,14 @@ const base: Step = {
     clearOverlays(c);
     showScans(c);
     c.setStatus(S.base.computing);
-    s.frameBase = await c.backend.call('fitOcclusalFrame', upperMesh(s)!, lowerMesh(s)!);
-    for (const a of ARCHES) if (!s.trim[a].line || s.trim[a].mode === 'auto') await updateTrim(c, a);
+    s.frameBase = bothArches(s) ? await c.backend.call('fitOcclusalFrame', upperMesh(s)!, lowerMesh(s)!)
+      : upperMesh(s) ? await c.backend.call('fitSingleArchFrame', upperMesh(s)!, 'upper') : await c.backend.call('fitSingleArchFrame', lowerMesh(s)!, 'lower');
+    for (const a of presentArches(s)) if (!s.trim[a].line || s.trim[a].mode === 'auto') await updateTrim(c, a);
     c.setStatus('');
     let drag: { a: Arch; i: number } | null = null;
     const nearestPoint = (ev: MouseEvent) => {
       let best: { a: Arch; i: number } | null = null, bd = 12;
-      for (const a of ARCHES) {
+      for (const a of presentArches(s)) {
         if (s.trim[a].mode !== 'manual') continue;
         s.trim[a].points.forEach((p, i) => { const d = c.viewport.screenDistance(ev, p); if (d < bd) { bd = d; best = { a, i }; } });
       }
@@ -269,7 +305,7 @@ const base: Step = {
       up: () => { if (drag) { const a = drag.a; drag = null; void c.run(() => updateTrim(c, a)); } },
       click: (hit) => {
         const a = hit.id as Arch;
-        if (!ARCHES.includes(a) || s.trim[a].mode !== 'manual') return;
+        if (!presentArches(s).includes(a) || s.trim[a].mode !== 'manual') return;
         const pts = s.trim[a].points;
         // insert after the nearest existing point so the loop keeps its order
         let at = pts.length;
@@ -293,9 +329,9 @@ const base: Step = {
     const s = c.state;
     const out = el('div', {});
     out.append(el('h3', {}, S.base.plane),
-      numberField(S.base.roll, s.tilt.roll, 0.5, -15, 15, (v) => { s.tilt.roll = v; void c.run(async () => { for (const a of ARCHES) await updateHeight(c, a); }); }),
-      numberField(S.base.pitch, s.tilt.pitch, 0.5, -15, 15, (v) => { s.tilt.pitch = v; void c.run(async () => { for (const a of ARCHES) await updateHeight(c, a); }); }));
-    for (const a of ARCHES) {
+      numberField(S.base.roll, s.tilt.roll, 0.5, -15, 15, (v) => { s.tilt.roll = v; void c.run(async () => { for (const a of presentArches(s)) await updateHeight(c, a); }); }),
+      numberField(S.base.pitch, s.tilt.pitch, 0.5, -15, 15, (v) => { s.tilt.pitch = v; void c.run(async () => { for (const a of presentArches(s)) await updateHeight(c, a); }); }));
+    for (const a of presentArches(s)) {
       const t = s.trim[a];
       out.append(el('h3', {}, `${S.arch[a]} ${S.base.trim}`));
       const mode = el('div', { class: 'row' });
@@ -325,7 +361,7 @@ const base: Step = {
     }
     return out;
   },
-  canNext: (c) => ARCHES.every((a) => !!c.state.trim[a].line),
+  canNext: (c) => presentArches(c.state).every((a) => !!c.state.trim[a].line),
 };
 
 // ---------- 4 할로우 / 5 힌지 ----------
@@ -335,6 +371,7 @@ function paramStep(key: 'hollow' | 'hinge', fields: [string, string, number, num
     render(c) {
       const params = c.state[key] as unknown as Record<string, number>;
       const out = el('div', {});
+      if (key === 'hinge' && !bothArches(c.state)) return el('div', {}, el('p', {}, S.hinge.single));
       for (const [name, label, stepv, min, max] of fields) {
         out.append(numberField(label, params[name], stepv, min, max, (v) => { params[name] = name === 'ventCount' ? Math.round(v) : v; c.state.result = null; c.refresh(); }));
       }
@@ -350,8 +387,8 @@ function paramStep(key: 'hollow' | 'hinge', fields: [string, string, number, num
 function showResultOrScans(c: Ctx) {
   const r = c.state.result;
   if (!r) { showScans(c); return; }
-  c.viewport.setMesh('upper', r.upper, COLOR.upper);
-  c.viewport.setMesh('lower', r.lower, COLOR.lower);
+  c.viewport.setMesh('upper', r.upper ?? null, COLOR.upper);
+  c.viewport.setMesh('lower', r.lower ?? null, COLOR.lower);
   c.viewport.setMesh('bite', null);
 }
 
@@ -363,12 +400,12 @@ async function build(c: Ctx) {
   const frame = await frameOf(c);
   const params = {
     frame,
-    trim: { upper: s.trim.upper.line!, lower: s.trim.lower.line! },
+    trim: Object.fromEntries(presentArches(s).map((a) => [a, s.trim[a].line!])),
     height: { upper: s.height.upper.auto ? 'auto' as const : s.height.upper.value, lower: s.height.lower.auto ? 'auto' as const : s.height.lower.value },
     hollow: s.hollow, hinge: s.hinge,
   };
   try {
-    s.result = await c.backend.call('buildModels', upperMesh(s)!, lowerMesh(s)!, params);
+    s.result = await c.backend.call('buildModels', upperMesh(s), lowerMesh(s), params);
     c.setStatus(S.export.done);
   } catch (e) {
     s.result = null;
@@ -405,11 +442,11 @@ const exportStep: Step = {
     }
     fmt.onchange = () => { s.format = fmt.value as AppState['format']; };
     out.append(el('label', { class: 'field' }, el('span', {}, S.export.format), fmt));
-    for (const a of ARCHES) {
+    for (const a of presentArches(s)) {
       const b = el('button', { 'data-act': 'download', class: 'primary' }, S.export.download(S.arch[a]));
       b.disabled = !s.result;
       b.onclick = () => c.run(async () => {
-        const m = s.result![a];
+        const m = s.result![a]!;
         const buf = s.format === 'stl' ? await c.backend.call('writeBinaryStl', m)
           : s.format === 'ply' ? await c.backend.call('writePly', m) : await c.backend.call('writeObj', m);
         const url = URL.createObjectURL(new Blob([buf]));

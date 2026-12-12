@@ -1,14 +1,15 @@
 import { autoHeight, extrudeToBase } from './base';
-import { fitOcclusalFrame } from './frame';
+import { fitOcclusalFrame, fitSingleArchFrame } from './frame';
 import { buildHinge, DEFAULT_HINGE, type HingeParams } from './hinge';
 import { DEFAULT_HOLLOW, hollowOpenBottom, ventCutter, type HollowParams } from './hollow';
-import { fromManifold, MeshInvalidError, toManifold, validateForPrint } from './manifold';
+import { fromManifold, MeshInvalidError, toManifold, validateForPrint, type Manifold } from './manifold';
 import type { Arch, Frame, IndexedMesh } from './mesh';
 import { autoTrimLine, cutAlongTrim, type TrimLine } from './trim';
 
 export interface BuildParams {
   frame: Frame;
-  trim: Record<Arch, TrimLine>;
+  /** only the arches that are present */
+  trim: Partial<Record<Arch, TrimLine>>;
   height: Record<Arch, number | 'auto'>;
   hollow: HollowParams;
   hinge: HingeParams;
@@ -16,15 +17,14 @@ export interface BuildParams {
 
 export type Progress = (step: string, pct: number) => void;
 
-/** Defaults: fitted occlusal plane, auto trim (1mm inset), auto height, default hollow and hinge. */
-export function defaultParams(upper: IndexedMesh, lower: IndexedMesh): BuildParams {
-  return {
-    frame: fitOcclusalFrame(upper, lower),
-    trim: { upper: autoTrimLine(upper, 1), lower: autoTrimLine(lower, 1) },
-    height: { upper: 'auto', lower: 'auto' },
-    hollow: { ...DEFAULT_HOLLOW },
-    hinge: { ...DEFAULT_HINGE },
-  };
+/** Defaults: fitted occlusal plane (from both arches, or from the one present), auto trim (1mm inset), auto height. */
+export function defaultParams(upper: IndexedMesh | null, lower: IndexedMesh | null): BuildParams {
+  if (!upper && !lower) throw new Error('상악 또는 하악 파일이 필요합니다');
+  const frame = upper && lower ? fitOcclusalFrame(upper, lower) : upper ? fitSingleArchFrame(upper, 'upper') : fitSingleArchFrame(lower!, 'lower');
+  const trim: Partial<Record<Arch, TrimLine>> = {};
+  if (upper) trim.upper = autoTrimLine(upper, 1);
+  if (lower) trim.lower = autoTrimLine(lower, 1);
+  return { frame, trim, height: { upper: 'auto', lower: 'auto' }, hollow: { ...DEFAULT_HOLLOW }, hinge: { ...DEFAULT_HINGE } };
 }
 
 /**
@@ -32,30 +32,43 @@ export function defaultParams(upper: IndexedMesh, lower: IndexedMesh): BuildPara
  * Hollowing happens before the hinge is added so the hinge posts stay solid; vents are cut again afterwards.
  * A manual height that does not reach 1mm below the deepest trim point is rejected.
  */
-export async function buildModels(upper: IndexedMesh, lower: IndexedMesh, p: BuildParams, onProgress: Progress = () => {}): Promise<Record<Arch, IndexedMesh>> {
-  const src: Record<Arch, IndexedMesh> = { upper, lower };
-  const solids = {} as Record<Arch, IndexedMesh>;
-  const arches: Arch[] = ['upper', 'lower'];
+export async function buildModels(upper: IndexedMesh | null, lower: IndexedMesh | null, p: BuildParams,
+  onProgress: Progress = () => {}): Promise<Partial<Record<Arch, IndexedMesh>>> {
+  const src: Partial<Record<Arch, IndexedMesh>> = {};
+  if (upper) src.upper = upper;
+  if (lower) src.lower = lower;
+  const arches = (['upper', 'lower'] as Arch[]).filter((a) => src[a]);
+  if (!arches.length) throw new Error('상악 또는 하악 파일이 필요합니다');
+  const name = (a: Arch) => (a === 'upper' ? '상악' : '하악');
+  const solids: Partial<Record<Arch, IndexedMesh>> = {};
   for (const arch of arches) {
     onProgress(`${arch}:base`, arch === 'upper' ? 5 : 25);
-    const cut = cutAlongTrim(src[arch], p.trim[arch], p.frame, arch);
+    const trim = p.trim[arch];
+    if (!trim) throw new Error(`${name(arch)} 다듬는 선이 없습니다`);
+    const cut = cutAlongTrim(src[arch]!, trim, p.frame, arch);
     const minH = autoHeight(cut, p.frame, arch, { minBase: 1, minHeight: 0 });
     const h = p.height[arch] === 'auto' ? autoHeight(cut, p.frame, arch) : (p.height[arch] as number);
-    if (h < minH) throw new Error(`${arch === 'upper' ? '상악' : '하악'} 모델 높이가 다듬는 선보다 낮습니다. ${Math.ceil(minH * 10) / 10}mm 이상으로 설정하세요`);
+    if (h < minH) throw new Error(`${name(arch)} 모델 높이가 다듬는 선보다 낮습니다. ${Math.ceil(minH * 10) / 10}mm 이상으로 설정하세요`);
     solids[arch] = extrudeToBase(cut, p.frame, arch, h);
   }
-  onProgress('hinge', 45);
-  const hinge = buildHinge(solids.upper, solids.lower, p.frame, p.hinge);
-  const out = {} as Record<Arch, IndexedMesh>;
+  // the hinge needs both models; a single arch is built without it
+  let hinge: { upperPart: Manifold; lowerPart: Manifold } | null = null;
+  if (solids.upper && solids.lower) {
+    onProgress('hinge', 45);
+    hinge = buildHinge(solids.upper, solids.lower, p.frame, p.hinge);
+  }
+  const out: Partial<Record<Arch, IndexedMesh>> = {};
   for (const arch of arches) {
     onProgress(`${arch}:hollow`, arch === 'upper' ? 55 : 75);
-    const solid = toManifold(solids[arch]);
-    const hollow = hollowOpenBottom(solid, p.frame, arch, p.hollow);
-    let final = hollow.add(arch === 'upper' ? hinge.upperPart : hinge.lowerPart);
-    const vents = ventCutter(solid, p.frame, arch, p.hollow);
-    if (vents) final = final.subtract(vents); // re-open vents in case hinge material covers them
+    const solid = toManifold(solids[arch]!);
+    let final = hollowOpenBottom(solid, p.frame, arch, p.hollow);
+    if (hinge) {
+      final = final.add(arch === 'upper' ? hinge.upperPart : hinge.lowerPart);
+      const vents = ventCutter(solid, p.frame, arch, p.hollow);
+      if (vents) final = final.subtract(vents); // re-open vents in case hinge material covers them
+    }
     const v = validateForPrint(final);
-    if (!v.ok) throw new MeshInvalidError(`${arch === 'upper' ? '상악' : '하악'} 모델이 출력 가능한 상태가 아닙니다`, v.problems);
+    if (!v.ok) throw new MeshInvalidError(`${name(arch)} 모델이 출력 가능한 상태가 아닙니다`, v.problems);
     out[arch] = fromManifold(final);
   }
   onProgress('done', 100);

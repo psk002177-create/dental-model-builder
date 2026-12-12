@@ -47,3 +47,37 @@ it('changing an earlier step drops the built models so export rebuilds', async (
   expect(app.state.height.lower.value).toBe(25);
   expect(app.state.result).toBeNull();
 }, 120000);
+
+it('works with only one arch loaded', async () => {
+  const root = document.createElement('div');
+  document.body.appendChild(root);
+  const app = createApp(root, { backend: new InlineBackend() });
+  await app.addFiles([{ name: 'LowerJaw.stl', buffer: writeBinaryStl(synthArch({ arch: 'lower' })) }]);
+  for (let i = 0; i < 5; i++) {
+    expect(root.querySelector<HTMLButtonElement>('button[data-act="next"]')!.disabled, `step ${app.step}`).toBe(false);
+    await app.next();
+  }
+  await app.whenIdle();
+  const dl = root.querySelectorAll<HTMLButtonElement>('button[data-act="download"]');
+  expect(dl.length).toBe(1);
+  expect(dl[0].disabled).toBe(false);
+}, 120000);
+
+it('dragging a loaded scan moves it', async () => {
+  const { NullViewport } = await import('../../src/ui/viewport-types');
+  class SpyViewport extends NullViewport {
+    movable: string[] | null = null;
+    onMoved: ((id: string, d: [number, number, number]) => void) | null = null;
+    setMovable(ids: string[] | null, cb: ((id: string, d: [number, number, number]) => void) | null) { this.movable = ids; this.onMoved = cb; }
+  }
+  const vp = new SpyViewport();
+  const root = document.createElement('div');
+  document.body.appendChild(root);
+  const app = createApp(root, { backend: new InlineBackend(), viewport: vp });
+  const lower = synthArch({ arch: 'lower' });
+  await app.addFiles([{ name: 'LowerJaw.stl', buffer: writeBinaryStl(lower) }]);
+  expect(vp.movable).toContain('lower');
+  const before = app.state.files[0].mesh.positions[2];
+  vp.onMoved!('lower', [0, 0, -5]);
+  expect(app.state.files[0].mesh.positions[2]).toBeCloseTo(before - 5, 4);
+}, 60000);

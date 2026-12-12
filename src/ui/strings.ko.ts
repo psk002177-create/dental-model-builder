@@ -6,7 +6,8 @@ export const S = {
   load: {
     drop: '상악·하악·교합 스캔 파일을 여기에 끌어다 놓거나 클릭해서 선택하세요 (STL, PLY, OBJ)',
     role: { upper: '상악', lower: '하악', bite: '교합', none: '사용 안 함' },
-    needBoth: '상악과 하악 파일이 모두 필요합니다',
+    needBoth: '상악 또는 하악 파일이 필요합니다',
+    moveHelp: '모델을 왼쪽 버튼으로 끌면 옮겨집니다 · 오른쪽 버튼: 회전 · 휠 버튼: 화면 이동 · 휠: 확대',
     reading: '파일 읽는 중…',
   },
   occlusion: {
@@ -19,6 +20,8 @@ export const S = {
     reset: '점 다시 찍기',
     aligned: (rms: number) => `정합 완료 (평균 오차 ${rms.toFixed(3)}mm). 눈으로 확인하세요.`,
     section: '단면 보기',
+    single: '한 악궁만 있어 교합 확인은 건너뜁니다.',
+    moveHelp: '하악(또는 교합 스캔)을 왼쪽 버튼으로 끌어 직접 맞출 수도 있습니다.',
   },
   base: {
     plane: '교합평면 기울기',
@@ -29,7 +32,7 @@ export const S = {
     manual: '직접 그리기',
     inset: '가장자리에서 들이기(mm)',
     loadAuto: '자동 선 불러와 고치기',
-    manualHelp: '모델을 클릭해 점 추가 · 점을 끌어서 이동 · 우클릭으로 삭제 (3개 이상)',
+    manualHelp: '모델을 클릭해 점 추가 · 점을 끌어서 이동 · 점에서 우클릭하면 삭제 (3개 이상)',
     height: '모델 높이(mm)',
     autoHeight: '자동으로 되돌리기',
     computing: '계산 중…',
@@ -38,6 +41,7 @@ export const S = {
   hinge: {
     pinDia: '핀 지름(mm)', holeClearance: '핀 구멍 여유(mm)', knuckleOD: '너클 바깥 지름(mm)', knuckleGap: '너클 사이 틈(mm)',
     offsetBehind: '최후방 치아 뒤 거리(mm)', axisHeight: '축 높이(교합평면 기준, mm)', armThickness: '받침 두께(mm)',
+    single: '한 악궁만 있어 힌지 없이 만듭니다.',
   },
   export: {
     building: '모델 만드는 중…',

@@ -23,7 +23,7 @@ export interface AppState {
   hollow: HollowParams;
   hinge: HingeParams;
   format: 'stl' | 'ply' | 'obj';
-  result: Record<Arch, IndexedMesh> | null;
+  result: Partial<Record<Arch, IndexedMesh>> | null;
   error: { message: string; problems: Vec3[] } | null;
   status: string;
 }
@@ -44,3 +44,8 @@ export const byRole = (s: AppState, r: Role) => s.files.find((f) => f.role === r
 export const upperMesh = (s: AppState) => byRole(s, 'upper');
 export const lowerMesh = (s: AppState) => s.aligned.lower ?? byRole(s, 'lower');
 export const biteMesh = (s: AppState) => s.aligned.bite ?? byRole(s, 'bite');
+
+/** Arches that have a scan, in upper-then-lower order. */
+export const presentArches = (s: AppState): Arch[] =>
+  (['upper', 'lower'] as Arch[]).filter((a) => (a === 'upper' ? upperMesh(s) : lowerMesh(s)));
+export const bothArches = (s: AppState) => !!upperMesh(s) && !!lowerMesh(s);
