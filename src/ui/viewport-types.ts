@@ -25,7 +25,7 @@ export interface ViewportLike {
 
 export class NullViewport implements ViewportLike {
   interaction: Interaction | null = null;
-  setMesh() {}
+  setMesh(_id?: string, _m?: IndexedMesh | null, _color?: number, _opacity?: number) {}
   setPoints() {}
   setLoop() {}
   setClip() {}

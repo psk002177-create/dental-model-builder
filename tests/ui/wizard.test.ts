@@ -81,3 +81,19 @@ it('dragging a loaded scan moves it', async () => {
   vp.onMoved!('lower', [0, 0, -5]);
   expect(app.state.files[0].mesh.positions[2]).toBeCloseTo(before - 5, 4);
 }, 60000);
+
+it('shows a loaded scan right away even when its name gives no role', async () => {
+  const { NullViewport } = await import('../../src/ui/viewport-types');
+  const shown = new Map<string, unknown>();
+  let fitted = 0;
+  class SpyViewport extends NullViewport {
+    setMesh(id: string, m: unknown) { if (m) shown.set(id, m); else shown.delete(id); }
+    fit() { fitted++; }
+  }
+  const root = document.createElement('div');
+  document.body.appendChild(root);
+  const app = createApp(root, { backend: new InlineBackend(), viewport: new SpyViewport() });
+  await app.addFiles([{ name: 'scan 2024-11-03.stl', buffer: writeBinaryStl(synthArch({ arch: 'lower' })) }]);
+  expect(shown.size).toBe(1);
+  expect(fitted).toBeGreaterThan(0);
+}, 60000);

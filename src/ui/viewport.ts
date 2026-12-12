@@ -123,6 +123,10 @@ export class Viewport implements ViewportLike {
     for (const m of this.meshes.values()) box.expandByObject(m);
     if (box.isEmpty()) return;
     const s = box.getBoundingSphere(new Sphere());
+    // keep near/far around the scan so models far from the origin or very large never get clipped away
+    this.camera.near = Math.max(0.01, s.radius / 1000);
+    this.camera.far = s.radius * 100;
+    this.camera.updateProjectionMatrix();
     this.controls.target.copy(s.center);
     this.camera.position.copy(s.center).add(new Vector3(0, -s.radius * 2.2, s.radius * 1.6));
     this.camera.up.set(0, 0, 1);

@@ -38,10 +38,21 @@ function resetDerived(c: Ctx) {
   for (const a of ['upper', 'lower'] as const) { s.trim[a].line = null; s.trim[a].points = []; s.height[a].auto = true; }
 }
 
-const COLOR = { upper: 0xeadbc8, lower: 0xc8d6ea, bite: 0x9fcf9f, line: 0xff7a00, pick: 0x0077ff, bad: 0xff0000 };
+const COLOR = { loose: 0xbdbdbd, upper: 0xeadbc8, lower: 0xc8d6ea, bite: 0x9fcf9f, line: 0xff7a00, pick: 0x0077ff, bad: 0xff0000 };
+
+const shownLoose = new Set<string>();
 
 function showScans(c: Ctx, opts: { bite?: boolean } = {}) {
   const s = c.state;
+  // files without a role yet are still shown (grey) so nothing loaded is ever invisible
+  for (const id of shownLoose) c.viewport.setMesh(id, null);
+  shownLoose.clear();
+  s.files.forEach((f, i) => {
+    if (f.role) return;
+    const id = `file-${i}`;
+    c.viewport.setMesh(id, f.mesh, COLOR.loose);
+    shownLoose.add(id);
+  });
   c.viewport.setMesh('upper', upperMesh(s), COLOR.upper);
   c.viewport.setMesh('lower', lowerMesh(s), COLOR.lower);
   c.viewport.setMesh('bite', opts.bite ? biteMesh(s) : null, COLOR.bite, 0.6);
@@ -125,7 +136,7 @@ const load: Step = {
       };
       list.append(el('div', { class: 'file' }, el('span', {}, f.name), sel));
     });
-    const hint = load.canNext(c) ? '' : S.load.needBoth;
+    const hint = !load.canNext(c) ? S.load.needBoth : c.state.files.some((f) => !f.role) ? S.load.pickRole : '';
     return el('div', {}, drop, input, list, el('p', { class: 'hint' }, hint), el('p', { class: 'hint' }, S.load.moveHelp));
   },
   canNext: (c) => !!upperMesh(c.state) || !!lowerMesh(c.state),
