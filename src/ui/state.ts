@@ -29,6 +29,8 @@ export interface AppState {
   trim: Record<Arch, TrimState>;
   height: Record<Arch, HeightState>;
   /** margins (preps / abutments) to ditch below; edit = index being drawn */
+  /** per-scan display in the view (id → shown, fade 0..1) */
+  display: Record<string, { on: boolean; fade: number }>;
   margins: MarginState[];
   marginEdit: number | null;
   ditch: DitchParams;
@@ -47,7 +49,7 @@ export function initialState(): AppState {
     frameBase: null, tilt: { roll: 0, pitch: 0 },
     trim: { upper: trim(), lower: trim() },
     height: { upper: { auto: true, value: 20 }, lower: { auto: true, value: 20 } },
-    margins: [], marginEdit: null, ditch: { ...DEFAULT_DITCH },
+    display: {}, margins: [], marginEdit: null, ditch: { ...DEFAULT_DITCH },
     hollow: { ...DEFAULT_HOLLOW }, hinge: { ...DEFAULT_HINGE }, format: 'stl',
     result: null, error: null, status: '',
   };

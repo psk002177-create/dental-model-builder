@@ -24,6 +24,8 @@ export interface ViewportLike {
   interaction: Interaction | null;
   /** left-drag moves these meshes in the screen plane; onMoved gets the world-space translation on release */
   setMovable(ids: string[] | null, onMoved: ((id: string, delta: Vec3) => void) | null): void;
+  /** show/hide a mesh and fade it (0 = solid, 1 = gone); kept for that id across setMesh */
+  setDisplay(id: string, d: { on: boolean; fade: number }): void;
 }
 
 export class NullViewport implements ViewportLike {
@@ -35,4 +37,5 @@ export class NullViewport implements ViewportLike {
   fit() {}
   screenDistance() { return Infinity; }
   setMovable(_ids?: string[] | null, _onMoved?: ((id: string, delta: Vec3) => void) | null) {}
+  setDisplay(_id?: string, _d?: { on: boolean; fade: number }) {}
 }

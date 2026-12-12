@@ -28,6 +28,8 @@ export function createApp(root: HTMLElement, deps: AppDeps) {
   const prevBtn = el('button', { 'data-act': 'prev' }, S.prev);
   const nextBtn = el('button', { 'data-act': 'next', class: 'primary' }, S.next);
   panel.append(body, status, el('div', { class: 'nav' }, prevBtn, nextBtn));
+  const layers = el('div', { class: 'layers' });
+  view.append(layers);
   root.append(bar, el('main', {}, view, panel));
   // right button rotates the view: the browser's own menu must never open inside the app
   root.addEventListener('contextmenu', (e) => {
@@ -58,10 +60,30 @@ export function createApp(root: HTMLElement, deps: AppDeps) {
       return tab;
     }), el('span', { class: 'build', 'data-build': '' }, `버전 ${__BUILD__}`));
     body.replaceChildren(STEPS[step].render(ctx));
+    renderLayers();
     status.textContent = state.error ? state.error.message : state.status;
     status.className = state.error ? 'status error' : 'status';
     prevBtn.disabled = step === 0;
     nextBtn.disabled = step === STEPS.length - 1 || !STEPS[step].canNext(ctx);
+  }
+
+  /** top-left list of loaded scans: a checkbox shows/hides each, a slider fades it out to the right */
+  function renderLayers() {
+    const rows = state.files.map((f, i) => {
+      const id = f.role === 'upper' || f.role === 'lower' || f.role === 'bite' ? f.role : f.role === 'die' ? `die-${i}` : `file-${i}`;
+      const arch = f.parent?.role ?? f.attach;
+      const label = f.role === 'die' ? (arch === 'upper' || arch === 'lower' ? `${S.load.role.die} · ${S.load.role[arch]}` : S.load.role.die)
+        : f.role ? `${S.load.role[f.role]} · ${f.name}` : f.name;
+      const d = (state.display[id] ??= { on: true, fade: 0 });
+      const box = el('input', { type: 'checkbox' }) as HTMLInputElement;
+      box.checked = d.on;
+      box.onchange = () => { d.on = box.checked; viewport.setDisplay(id, d); };
+      const fade = el('input', { type: 'range', min: '0', max: '1', step: '0.01', value: String(d.fade), title: S.layers.fade }) as HTMLInputElement;
+      fade.oninput = () => { d.fade = +fade.value; viewport.setDisplay(id, d); };
+      return el('div', { 'data-layer': id, class: 'layer' }, el('label', { title: f.name }, box, el('span', {}, label)), fade);
+    });
+    layers.replaceChildren(...rows);
+    layers.hidden = !rows.length;
   }
 
   async function goto(i: number) {

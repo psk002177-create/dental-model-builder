@@ -25,6 +25,25 @@ export class Viewport implements ViewportLike {
   private movable: Set<string> = new Set();
   private onMoved: ((id: string, delta: Vec3) => void) | null = null;
 
+  private display = new Map<string, { on: boolean; fade: number }>();
+
+  setDisplay(id: string, d: { on: boolean; fade: number }) {
+    this.display.set(id, { ...d });
+    const m = this.meshes.get(id);
+    if (m) this.applyDisplay(m);
+  }
+
+  private applyDisplay(m: Mesh) {
+    const d = this.display.get(m.userData.id as string) ?? { on: true, fade: 0 };
+    const mat = m.material as MeshStandardMaterial;
+    const op = (m.userData.baseOpacity as number) * (1 - d.fade);
+    m.visible = d.on && op > 0.02;
+    mat.opacity = op;
+    mat.transparent = op < 1;
+    mat.depthWrite = op >= 1;
+    mat.needsUpdate = true;
+  }
+
   setMovable(ids: string[] | null, onMoved: ((id: string, delta: Vec3) => void) | null) {
     this.movable = new Set(ids ?? []);
     this.onMoved = onMoved;
@@ -74,7 +93,9 @@ export class Viewport implements ViewportLike {
     // same scan already shown: keep its GPU buffers and BVH (rebuilding costs ~0.5s per 1M triangles)
     if (old && m && old.userData.src === m) {
       const mat = old.material as MeshStandardMaterial;
-      mat.color.setHex(color); mat.opacity = opacity; mat.transparent = opacity < 1;
+      mat.color.setHex(color);
+      old.userData.baseOpacity = opacity;
+      this.applyDisplay(old);
       return;
     }
     if (old) { this.scene.remove(old); old.geometry.dispose(); this.meshes.delete(id); }
@@ -91,6 +112,8 @@ export class Viewport implements ViewportLike {
     const mesh = new Mesh(g, mat);
     mesh.userData.id = id;
     mesh.userData.src = m;
+    mesh.userData.baseOpacity = opacity;
+    this.applyDisplay(mesh);
     this.meshes.set(id, mesh);
     this.scene.add(mesh);
   }
@@ -162,7 +185,7 @@ export class Viewport implements ViewportLike {
     this.rayFrom(ev);
     (this.ray as unknown as { firstHitOnly: boolean }).firstHitOnly = true;
     const only = this.interaction?.pickable?.() ?? null;
-    const targets = [...this.meshes.values()].filter((m) => !only || only.includes(m.userData.id as string));
+    const targets = [...this.meshes.values()].filter((m) => m.visible && (!only || only.includes(m.userData.id as string)));
     const hits = this.ray.intersectObjects(targets, false)
       .filter((h) => !this.clip.length || this.clip[0].distanceToPoint(h.point) >= 0);
     if (!hits.length) return null;
