@@ -5,6 +5,8 @@ export default defineConfig({
   // GitHub Pages serves the app under /<repo>/
   base: process.env.PAGES_BASE ?? '/',
   worker: { format: 'es' },
+  // shown in the top bar so a user can tell which version is running
+  define: { __BUILD__: JSON.stringify(new Date(Date.now() + 9 * 3600e3).toISOString().slice(5, 16).replace('T', ' ')) },
   optimizeDeps: { exclude: ['manifold-3d'] },
   plugins: [
     VitePWA({

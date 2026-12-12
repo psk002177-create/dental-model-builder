@@ -56,7 +56,7 @@ export function createApp(root: HTMLElement, deps: AppDeps) {
       const tab = el('button', { 'data-step': String(i), class: i === step ? 'on' : i < step ? 'done' : '' }, `${i + 1} ${t}`);
       tab.onclick = () => void jump(i);
       return tab;
-    }));
+    }), el('span', { class: 'build', 'data-build': '' }, `버전 ${__BUILD__}`));
     body.replaceChildren(STEPS[step].render(ctx));
     status.textContent = state.error ? state.error.message : state.status;
     status.className = state.error ? 'status error' : 'status';

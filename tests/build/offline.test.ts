@@ -35,3 +35,10 @@ it('wasm is bundled and precached for offline use', () => {
   expect(manifest.name).toBe('모델 빌더');
   expect(readFileSync(join(DIST, 'index.html'), 'utf8')).toContain('manifest.webmanifest');
 });
+
+it('page blocks the browser right-click menu even before scripts run, and shows its build', () => {
+  const html = readFileSync(join(DIST, 'index.html'), 'utf8');
+  expect(html).toMatch(/<body[^>]*oncontextmenu="return false"/);
+  const js = files(DIST).filter((f) => /assets\/index-.*\.js$/.test(f)).map((f) => readFileSync(f, 'utf8')).join('');
+  expect(js).toContain('data-build');
+});
