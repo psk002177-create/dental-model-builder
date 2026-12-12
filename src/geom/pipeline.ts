@@ -12,7 +12,8 @@ export interface BuildParams {
   trim: Partial<Record<Arch, TrimLine>>;
   height: Record<Arch, number | 'auto'>;
   hollow: HollowParams;
-  hinge: HingeParams;
+  /** null = no hinge (models are built on their own) */
+  hinge: HingeParams | null;
 }
 
 export type Progress = (step: string, pct: number) => void;
@@ -53,7 +54,7 @@ export async function buildModels(upper: IndexedMesh | null, lower: IndexedMesh 
   }
   // the hinge needs both models; a single arch is built without it
   let hinge: { upperPart: Manifold; lowerPart: Manifold } | null = null;
-  if (solids.upper && solids.lower) {
+  if (solids.upper && solids.lower && p.hinge) {
     onProgress('hinge', 45);
     hinge = buildHinge(solids.upper, solids.lower, p.frame, p.hinge);
   }

@@ -56,3 +56,17 @@ describe('single arch', () => {
     expect(validateForPrint(toManifold(r.upper!)).ok).toBe(true);
   });
 });
+
+describe('no hinge', () => {
+  it('both arches build without a hinge when none is asked for', async () => {
+    const upper = synthArch({ arch: 'upper' }), lower = synthArch({ arch: 'lower' });
+    const p = { ...defaultParams(upper, lower), hinge: null };
+    const r = await buildModels(upper, lower, p);
+    const T = toFrame(p.frame);
+    const minY = (m: IndexedMesh) => { let y = Infinity; for (let v = 0; v < m.positions.length / 3; v++) y = Math.min(y, transformPoint(T, m.positions.subarray(3 * v, 3 * v + 3))[1]); return y; };
+    for (const [a, src] of [['upper', upper], ['lower', lower]] as const) {
+      expect(validateForPrint(toManifold(r[a]!)).ok).toBe(true);
+      expect(minY(r[a]!)).toBeGreaterThan(minY(src) - 1); // nothing sticks out behind the model
+    }
+  }, 120000);
+});

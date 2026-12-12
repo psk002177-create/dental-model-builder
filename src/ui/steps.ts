@@ -501,7 +501,7 @@ async function build(c: Ctx) {
     frame,
     trim: Object.fromEntries(presentArches(s).map((a) => [a, s.trim[a].line!])),
     height: { upper: s.height.upper.auto ? 'auto' as const : s.height.upper.value, lower: s.height.lower.auto ? 'auto' as const : s.height.lower.value },
-    hollow: s.hollow, hinge: s.hinge,
+    hollow: s.hollow, hinge: null, // the user does not use the printed hinge (2026-12-12)
   };
   try {
     s.result = await c.backend.call('buildModels', upperMesh(s), lowerMesh(s), params);
@@ -520,14 +520,8 @@ async function build(c: Ctx) {
 const hollow = paramStep('hollow', [
   ['wall', S.hollow.wall, 0.1, 1, 5], ['ventCount', S.hollow.ventCount, 1, 0, 2], ['ventDia', S.hollow.ventDia, 0.1, 1, 5],
 ]);
-const hinge = paramStep('hinge', [
-  ['pinDia', S.hinge.pinDia, 0.1, 1, 4], ['holeClearance', S.hinge.holeClearance, 0.01, 0, 0.5],
-  ['knuckleOD', S.hinge.knuckleOD, 0.5, 5, 14], ['knuckleGap', S.hinge.knuckleGap, 0.05, 0.1, 1],
-  ['offsetBehind', S.hinge.offsetBehind, 0.5, 4, 25], ['axisHeight', S.hinge.axisHeight, 0.5, -8, 8],
-  ['armThickness', S.hinge.armThickness, 0.5, 2, 8],
-]);
 
-// ---------- 6 내보내기 ----------
+// ---------- 5 내보내기 (hinge step removed 2026-12-12: not used) ----------
 const exportStep: Step = {
   async enter(c) { if (!c.state.result) await build(c); },
   render(c) {
@@ -563,4 +557,4 @@ const exportStep: Step = {
   canNext: () => false,
 };
 
-export const STEPS: Step[] = [load, occlusion, base, hollow, hinge, exportStep];
+export const STEPS: Step[] = [load, occlusion, base, hollow, exportStep];
