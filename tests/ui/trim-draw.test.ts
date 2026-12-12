@@ -54,3 +54,27 @@ it('quick clicks are coalesced: the line is not recomputed once per click', asyn
   expect(app.state.trim.lower.line).not.toBeNull();
   expect(backend.paths).toBeLessThanOrEqual(2);
 }, 120000);
+
+it('a closed model (scan that already has a base) can still be trimmed by hand', async () => {
+  const { buildModels, defaultParams } = await import('../../src/geom/pipeline');
+  await (await import('../../src/geom/manifold')).getManifold();
+  const scan = synthArch({ arch: 'lower' });
+  const closed = (await buildModels(null, scan, defaultParams(null, scan))).lower!;
+  const vp = new NullViewport();
+  const root = document.createElement('div');
+  document.body.appendChild(root);
+  const app = createApp(root, { backend: new InlineBackend(), viewport: vp });
+  await app.addFiles([{ name: 'LowerJaw-modelbase.stl', buffer: writeBinaryStl(closed) }]);
+  await app.next(); await app.next();
+  await app.whenIdle();
+  // no open edge → no automatic line; the step must switch to drawing by hand and accept it
+  expect(app.state.trim.lower.mode).toBe('manual');
+  expect(vp.interaction).not.toBeNull();
+  const ring = autoTrimLine(scan, 1).controlPoints;
+  const ev = new MouseEvent('pointerdown') as PointerEvent;
+  expect(vp.interaction!.down!({ id: 'lower', point: ring[0] }, ev)).toBe(true);
+  for (const p of ring.slice(1)) vp.interaction!.move!({ id: 'lower', point: p });
+  vp.interaction!.up!();
+  await app.whenIdle();
+  expect(app.state.trim.lower.line).not.toBeNull();
+}, 120000);

@@ -328,11 +328,6 @@ const base: Step = {
     const s = c.state;
     clearOverlays(c);
     showScans(c);
-    c.setStatus(S.base.computing);
-    s.frameBase = bothArches(s) ? await c.backend.call('fitOcclusalFrame', upperMesh(s)!, lowerMesh(s)!)
-      : upperMesh(s) ? await c.backend.call('fitSingleArchFrame', upperMesh(s)!, 'upper') : await c.backend.call('fitSingleArchFrame', lowerMesh(s)!, 'lower');
-    for (const a of presentArches(s)) if (!s.trim[a].line || s.trim[a].mode === 'auto') await updateTrim(c, a);
-    c.setStatus('');
     let drag: { a: Arch; i: number } | null = null;
     let stroke: { a: Arch; pts: Vec3[] } | null = null;
     const nearestPoint = (ev: MouseEvent) => {
@@ -399,6 +394,21 @@ const base: Step = {
         scheduleTrim(c, n.a);
       },
     };
+    // computed after the mouse is wired up, so drawing by hand works even if the automatic line cannot be made
+    c.setStatus(S.base.computing);
+    s.frameBase = bothArches(s) ? await c.backend.call('fitOcclusalFrame', upperMesh(s)!, lowerMesh(s)!)
+      : upperMesh(s) ? await c.backend.call('fitSingleArchFrame', upperMesh(s)!, 'upper') : await c.backend.call('fitSingleArchFrame', lowerMesh(s)!, 'lower');
+    const noAuto: Arch[] = [];
+    for (const a of presentArches(s)) {
+      if (s.trim[a].line && s.trim[a].mode !== 'auto') continue;
+      try { await updateTrim(c, a); } catch {
+        // e.g. a scan that is already a closed model (has a base): no open edge to start an automatic line from
+        s.trim[a].mode = 'manual'; s.trim[a].points = []; s.trim[a].line = null;
+        drawTrim(c, a);
+        noAuto.push(a);
+      }
+    }
+    c.setStatus(noAuto.length ? S.base.noAuto : '');
   },
   leave: (c) => { c.viewport.interaction = null; },
   render(c) {
