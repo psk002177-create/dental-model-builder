@@ -4,6 +4,7 @@ import {
   Box3, InstancedMesh, Matrix4, MeshBasicMaterial, MOUSE,
 } from 'three';
 import { TrackballControls } from 'three/examples/jsm/controls/TrackballControls.js';
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { acceleratedRaycast, computeBoundsTree } from 'three-mesh-bvh';
 import type { IndexedMesh, Vec3 } from '../geom/mesh';
 import type { Hit, Interaction, ViewportLike } from './viewport-types';
@@ -68,7 +69,7 @@ export class Viewport implements ViewportLike {
     this.controls.handleResize();
   }
 
-  setMesh(id: string, m: IndexedMesh | null, color = 0xdddddd, opacity = 1) {
+  setMesh(id: string, m: IndexedMesh | null, color = 0xdddddd, opacity = 1, creased = false) {
     const old = this.meshes.get(id);
     // same scan already shown: keep its GPU buffers and BVH (rebuilding costs ~0.5s per 1M triangles)
     if (old && m && old.userData.src === m) {
@@ -78,10 +79,11 @@ export class Viewport implements ViewportLike {
     }
     if (old) { this.scene.remove(old); old.geometry.dispose(); this.meshes.delete(id); }
     if (!m) return;
-    const g = new BufferGeometry();
+    let g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(m.positions, 3));
     g.setIndex(new BufferAttribute(m.indices, 1));
     g.computeVertexNormals();
+    if (creased) g = toCreasedNormals(g, (35 * Math.PI) / 180);
     (g as unknown as { computeBoundsTree(): void }).computeBoundsTree();
     const mat = new MeshStandardMaterial({ color, roughness: 0.65, side: DoubleSide, transparent: opacity < 1, opacity, clippingPlanes: this.clip });
     const mesh = new Mesh(g, mat);

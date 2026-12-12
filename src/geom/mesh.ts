@@ -235,8 +235,8 @@ export function outerLoop(m: IndexedMesh): Uint32Array | null {
 
 /**
  * Close the holes inside a scan (gaps the scanner missed), leaving its outer edge open.
- * A loop counts as a hole when it is shorter than maxRatio × the outer edge. Each hole is closed by a fan
- * around a new centre vertex, wound to match the surrounding triangles.
+ * A loop counts as a hole when it is shorter than maxRatio × the outer edge. Each hole is closed by concentric
+ * rings relaxed into a smooth patch, wound to match the surrounding triangles.
  */
 export function fillHoles(m: IndexedMesh, opts: { maxRatio?: number } = {}): { mesh: IndexedMesh; filled: number } {
   const maxRatio = opts.maxRatio ?? 0.3;
@@ -244,15 +244,71 @@ export function fillHoles(m: IndexedMesh, opts: { maxRatio?: number } = {}): { m
   const loops = boundaryLoops(m).map((l) => ({ l, len: loopLengthMm(P, l) })).sort((a, b) => b.len - a.len);
   const holes = loops.slice(1).filter((h) => h.len < maxRatio * loops[0].len);
   if (!holes.length) return { mesh: m, filled: 0 };
-  const nv = P.length / 3;
-  const pos = new Float32Array(P.length + 3 * holes.length);
-  pos.set(P);
+  const pos: number[] = Array.from(P);
   const idx: number[] = Array.from(m.indices);
-  holes.forEach(({ l }, h) => {
-    const c = nv + h;
-    for (let i = 0; i < l.length; i++) for (let k = 0; k < 3; k++) pos[3 * c + k] += P[3 * l[i] + k] / l.length;
-    // boundary half-edge a→b belongs to an existing triangle, so the new triangle takes b→a
-    for (let i = 0; i < l.length; i++) idx.push(l[(i + 1) % l.length], l[i], c);
-  });
-  return { mesh: { positions: pos, indices: Uint32Array.from(idx) }, filled: holes.length };
+  for (const { l, len } of holes) {
+    // concentric rings shrinking to the centre, then relaxed into a smooth membrane spanning the hole
+    const n = l.length;
+    const c = [0, 0, 0];
+    for (const v of l) for (let k = 0; k < 3; k++) c[k] += P[3 * v + k] / n;
+    let R = 0;
+    for (const v of l) R += Math.hypot(P[3 * v] - c[0], P[3 * v + 1] - c[1], P[3 * v + 2] - c[2]) / n;
+    const K = Math.max(2, Math.min(15, Math.round(R / (len / n))));
+    const firstNew = pos.length / 3;
+    const firstTri = idx.length / 3;
+    // zip two closed rings (outer's edges already used as a→b, so new triangles take b→a)
+    const zip = (outer: number[], inner: number[]) => {
+      const no = outer.length, ni = inner.length;
+      let i = 0, j = 0;
+      while (i < no || j < ni) {
+        if (j >= ni || (i < no && (i + 1) / no <= (j + 1) / ni)) { idx.push(outer[(i + 1) % no], outer[i % no], inner[j % ni]); i++; }
+        else { idx.push(outer[i % no], inner[j % ni], inner[(j + 1) % ni]); j++; }
+      }
+    };
+    let ring = Array.from(l);
+    for (let r = 1; r < K; r++) {
+      const t = r / K;
+      const cnt = Math.max(6, Math.round(n * (1 - t)));
+      const inner = Array.from({ length: cnt }, (_, k) => {
+        const v = l[Math.floor((k * n) / cnt)];
+        pos.push(P[3 * v] + t * (c[0] - P[3 * v]), P[3 * v + 1] + t * (c[1] - P[3 * v + 1]), P[3 * v + 2] + t * (c[2] - P[3 * v + 2]));
+        return pos.length / 3 - 1;
+      });
+      zip(ring, inner);
+      ring = inner;
+    }
+    pos.push(c[0], c[1], c[2]);
+    const centre = pos.length / 3 - 1;
+    for (let i = 0; i < ring.length; i++) idx.push(ring[(i + 1) % ring.length], ring[i], centre);
+    // neighbours of the new points and of the hole edge (the edge also needs its outside neighbours)
+    const edge = new Set(l);
+    const nb = new Map<number, Set<number>>();
+    const link = (a: number, b: number) => { if (a >= firstNew || edge.has(a)) (nb.get(a) ?? nb.set(a, new Set()).get(a)!).add(b); };
+    const tris = [...Array(idx.length / 3).keys()].filter((t) => t >= firstTri || edge.has(idx[3 * t]) || edge.has(idx[3 * t + 1]) || edge.has(idx[3 * t + 2]));
+    for (const t of tris) for (let k = 0; k < 3; k++) { const a = idx[3 * t + k], b = idx[3 * t + (k + 1) % 3]; link(a, b); link(b, a); }
+    const free = [...nb.keys()].filter((v) => v >= firstNew);
+    const lap = (v: number, out: number[]) => {
+      const ns = nb.get(v)!;
+      out[0] = out[1] = out[2] = 0;
+      for (const u of ns) for (let k = 0; k < 3; k++) out[k] += pos[3 * u + k] / ns.size;
+      for (let k = 0; k < 3; k++) out[k] -= pos[3 * v + k];
+    };
+    const tmp = [0, 0, 0];
+    // first a membrane (spreads the points), then bending-energy smoothing so the patch meets the
+    // surrounding surface without a crease
+    for (let it = 0; it < 100; it++) for (const v of free) { lap(v, tmp); for (let k = 0; k < 3; k++) pos[3 * v + k] += tmp[k]; }
+    const L = new Map<number, number[]>();
+    for (let it = 0; it < 1000; it++) {
+      for (const v of nb.keys()) { const o = [0, 0, 0]; lap(v, o); L.set(v, o); }
+      for (const v of free) {
+        const ns = nb.get(v)!, Lv = L.get(v)!;
+        for (let k = 0; k < 3; k++) {
+          let avg = 0;
+          for (const u of ns) avg += (L.get(u)?.[k] ?? 0) / ns.size;
+          pos[3 * v + k] -= 0.25 * (avg - Lv[k]);
+        }
+      }
+    }
+  }
+  return { mesh: { positions: new Float32Array(pos), indices: Uint32Array.from(idx) }, filled: holes.length };
 }

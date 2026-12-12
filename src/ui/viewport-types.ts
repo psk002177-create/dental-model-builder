@@ -13,7 +13,8 @@ export interface Interaction {
 }
 
 export interface ViewportLike {
-  setMesh(id: string, mesh: IndexedMesh | null, color?: number, opacity?: number): void;
+  /** creased: sharp edges (e.g. base wall to floor) are shaded as edges instead of smeared stripes */
+  setMesh(id: string, mesh: IndexedMesh | null, color?: number, opacity?: number, creased?: boolean): void;
   setPoints(id: string, pts: Vec3[], color: number, size?: number): void;
   setLoop(id: string, pts: Vec3[], color: number): void;
   setClip(plane: { point: Vec3; normal: Vec3 } | null): void;
@@ -27,7 +28,7 @@ export interface ViewportLike {
 
 export class NullViewport implements ViewportLike {
   interaction: Interaction | null = null;
-  setMesh(_id?: string, _m?: IndexedMesh | null, _color?: number, _opacity?: number) {}
+  setMesh(_id?: string, _m?: IndexedMesh | null, _color?: number, _opacity?: number, _creased?: boolean) {}
   setPoints() {}
   setLoop() {}
   setClip() {}

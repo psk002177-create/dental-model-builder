@@ -231,24 +231,52 @@ export function extrudeToBase(cut: IndexedMesh, frame: Frame, arch: Arch, height
   }
   if (!faces) throw new Error('바닥 외곽선이 꼬여서 베이스를 만들 수 없습니다. 다듬는 선을 수정해 주세요');
 
+  // a few more smoothing passes so the wall below the rim is an even curve, not the scan's ragged edge
+  for (let it = 0; it < 30; it++) {
+    const cand = smooth(poly);
+    if (!isSimplePolygon(cand)) break;
+    poly = cand;
+  }
+  faces = triangulate(poly) ?? faces;
+
+  // rim: a smooth band just below the ragged trim edge (its height follows the edge, smoothed); the wall
+  // then drops straight from the rim to the floor
+  const sgn = arch === 'lower' ? 1 : -1; // + = towards the teeth
+  const zt = Array.from(L, (v) => transformPoint(T, cut.positions.subarray(3 * v, 3 * v + 3))[2] * sgn);
+  const bin = new Float64Array(M).fill(Infinity);
+  for (let i = 0; i < n; i++) { const b = Math.floor(param[i] * M) % M; bin[b] = Math.min(bin[b], zt[i]); }
+  const w = Math.max(2, Math.round(M / 150));
+  let zr = Array.from({ length: M }, (_, j) => {
+    let mn = Infinity;
+    for (let d = -w; d <= w; d++) mn = Math.min(mn, bin[(j + d + M) % M]);
+    return mn;
+  });
+  for (let j = 0, last = Infinity; j < 2 * M; j++) { if (Number.isFinite(zr[j % M])) last = zr[j % M]; else zr[j % M] = last; } // fill gaps
+  for (let it = 0; it < 30; it++) zr = zr.map((z, j) => 0.5 * z + 0.25 * (zr[(j + M - 1) % M] + zr[(j + 1) % M]));
+  const floorS = floorZ * sgn;
+  const rimZ = zr.map((z) => Math.max(z - 0.8, floorS + 0.5) * sgn);
+
   const nv = cut.positions.length / 3;
   const pos = Array.from(cut.positions);
   const idx = Array.from(cut.indices);
+  poly.forEach((p, j) => pos.push(...transformPoint(F, [p[0], p[1], rimZ[j]])));
   for (const p of poly) pos.push(...transformPoint(F, [p[0], p[1], floorZ]));
   const top = (i: number) => L[i % n];
-  const bot = (j: number) => nv + (j % M);
+  const rim = (j: number) => nv + (j % M);
+  const bot = (j: number) => nv + M + (j % M);
   const tTop = (i: number) => (i >= n ? 1 : param[i]);
   const tBot = (j: number) => (j >= M ? 1 : j / M);
   let i = 0, j = 0;
   while (i < n || j < M) {
-    if (j >= M || (i < n && tTop(i + 1) <= tBot(j + 1))) { idx.push(top(i + 1), top(i), bot(j)); i++; }
-    else { idx.push(top(i), bot(j), bot(j + 1)); j++; }
+    if (j >= M || (i < n && tTop(i + 1) <= tBot(j + 1))) { idx.push(top(i + 1), top(i), rim(j)); i++; }
+    else { idx.push(top(i), rim(j), rim(j + 1)); j++; }
   }
+  for (let k = 0; k < M; k++) idx.push(rim(k + 1), rim(k), bot(k), rim(k + 1), bot(k), bot(k + 1));
   const S = area2(poly);
   for (const [a, b, c] of faces) {
     const s = orient(poly[a], poly[b], poly[c]);
-    if (Math.sign(s) === Math.sign(S)) idx.push(nv + c, nv + b, nv + a);
-    else idx.push(nv + a, nv + b, nv + c);
+    if (Math.sign(s) === Math.sign(S)) idx.push(bot(c), bot(b), bot(a));
+    else idx.push(bot(a), bot(b), bot(c));
   }
   // fan-fill remaining holes
   for (const hole of loops.slice(1)) {

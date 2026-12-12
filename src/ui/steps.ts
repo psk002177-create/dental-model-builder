@@ -486,8 +486,8 @@ function paramStep(key: 'hollow' | 'hinge', fields: [string, string, number, num
 function showResultOrScans(c: Ctx) {
   const r = c.state.result;
   if (!r) { showScans(c); return; }
-  c.viewport.setMesh('upper', r.upper ?? null, COLOR.upper);
-  c.viewport.setMesh('lower', r.lower ?? null, COLOR.lower);
+  c.viewport.setMesh('upper', r.upper ?? null, COLOR.upper, 1, true);
+  c.viewport.setMesh('lower', r.lower ?? null, COLOR.lower, 1, true);
   c.viewport.setMesh('bite', null);
 }
 
