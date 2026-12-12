@@ -36,9 +36,10 @@ function resetDerived(c: Ctx) {
   s.picks = [];
   s.frameBase = null;
   for (const a of ['upper', 'lower'] as const) { s.trim[a].line = null; s.trim[a].points = []; s.height[a].auto = true; }
+  s.margins = []; s.marginEdit = null;
 }
 
-const COLOR = { loose: 0xbdbdbd, upper: 0xeadbc8, lower: 0xc8d6ea, bite: 0x9fcf9f, line: 0xff7a00, pick: 0x0077ff, bad: 0xff0000 };
+const COLOR = { margin: 0xd61f69, loose: 0xbdbdbd, upper: 0xeadbc8, lower: 0xc8d6ea, bite: 0x9fcf9f, line: 0xff7a00, pick: 0x0077ff, bad: 0xff0000 };
 
 const shownLoose = new Set<string>();
 
@@ -75,6 +76,7 @@ function enableMove(c: Ctx, step: 'load' | 'occlusion') {
       if (id === 'bite') s.aligned.bite = translate(biteMesh(s)!, d);
       invalidate(c);
       for (const a of ['upper', 'lower'] as const) { s.trim[a].line = null; s.trim[a].points = []; }
+      s.margins = []; s.marginEdit = null;
       s.frameBase = null;
       void c.run(async () => {
         if (bothArches(s)) {
@@ -94,9 +96,9 @@ function clearOverlays(c: Ctx) {
   c.viewport.setPoints('problems', [], 0);
 }
 
-function numberField(label: string, value: number, step: number, min: number, max: number, onChange: (v: number) => void) {
+function numberField(label: string, value: number, step: number, min: number, max: number, onChange: (v: number) => void, field = '') {
   const range = el('input', { type: 'range', min: String(min), max: String(max), step: String(step), value: String(value) });
-  const num = el('input', { type: 'number', min: String(min), max: String(max), step: String(step), value: String(+value.toFixed(2)) });
+  const num = el('input', { type: 'number', min: String(min), max: String(max), step: String(step), value: String(+value.toFixed(2)), 'data-field': field });
   const set = (v: number) => { if (Number.isFinite(v)) onChange(Math.min(max, Math.max(min, v))); };
   range.oninput = () => { num.value = range.value; };
   range.onchange = () => set(+range.value);
@@ -266,6 +268,7 @@ async function align(c: Ctx) {
   }
   invalidate(c);
   for (const a of ['upper', 'lower'] as const) { s.trim[a].line = null; s.trim[a].points = []; }
+  s.margins = []; s.marginEdit = null;
   s.frameBase = null;
   s.occlusion = { ...(await c.backend.call('occlusionStatus', upperMesh(s)!, lowerMesh(s)!)), inOcclusion: false };
   s.picks = [];
@@ -335,6 +338,125 @@ async function updateHeight(c: Ctx, a: Arch) {
   const cut = await c.backend.call('cutAlongTrim', archMesh(s, a), t.line, f, a);
   s.height[a].value = await c.backend.call('autoHeight', cut, f, a, {});
 }
+
+// ---------- 3 마진 (ditch below preps / abutments; optional) ----------
+function drawMargins(c: Ctx) {
+  const s = c.state;
+  for (let i = 0; i < 20; i++) { c.viewport.setLoop(`margin-${i}`, [], 0); c.viewport.setPoints(`mpts-${i}`, [], 0); }
+  s.margins.forEach((m, i) => {
+    const mesh = archMesh(s, m.arch);
+    c.viewport.setLoop(`margin-${i}`, m.line ? linePoints(mesh, m.line.pathVerts) : m.points, COLOR.margin);
+    c.viewport.setPoints(`mpts-${i}`, i === s.marginEdit ? m.points : [], COLOR.pick, 0.3);
+  });
+}
+
+const marginBusy = new Set<number>();
+const marginDirty = new Set<number>();
+function scheduleMargin(c: Ctx, i: number) {
+  invalidate(c);
+  drawMargins(c);
+  if (marginBusy.has(i)) { marginDirty.add(i); return; }
+  marginBusy.add(i);
+  void c.run(async () => {
+    try {
+      do {
+        marginDirty.delete(i);
+        const m = c.state.margins[i];
+        if (!m) break;
+        m.line = m.points.length >= 3 ? await c.backend.call('pathFromControlPoints', archMesh(c.state, m.arch), m.points) : null;
+        drawMargins(c);
+      } while (marginDirty.has(i));
+    } finally { marginBusy.delete(i); }
+  });
+}
+
+const margin: Step = {
+  async enter(c) {
+    const s = c.state;
+    clearOverlays(c);
+    showScans(c);
+    drawMargins(c);
+    let drag: { i: number; k: number } | null = null;
+    let stroke: Vec3[] | null = null;
+    const nearest = (ev: MouseEvent) => {
+      const i = s.marginEdit;
+      if (i === null) return null;
+      let best: { i: number; k: number } | null = null, bd = 12;
+      s.margins[i].points.forEach((p, k) => { const d = c.viewport.screenDistance(ev, p); if (d < bd) { bd = d; best = { i, k }; } });
+      return best as { i: number; k: number } | null;
+    };
+    const editing = () => (s.marginEdit === null ? null : s.margins[s.marginEdit]);
+    c.viewport.interaction = {
+      pickable: () => { const m = editing(); return m ? [m.arch] : null; },
+      down: (hit, ev) => {
+        drag = nearest(ev);
+        if (drag) return true;
+        const m = editing();
+        if (!m || !hit || hit.id !== m.arch) return false;
+        stroke = [hit.point];
+        return true;
+      },
+      move: (hit) => {
+        const m = editing();
+        if (!m || !hit || hit.id !== m.arch) return;
+        if (drag) { m.points[drag.k] = hit.point; drawMargins(c); return; }
+        if (stroke && dist3(stroke[stroke.length - 1], hit.point) >= 0.7) {
+          stroke.push(hit.point);
+          c.viewport.setLoop(`margin-${s.marginEdit}`, [...m.points, ...stroke], COLOR.margin);
+        }
+      },
+      up: () => {
+        const i = s.marginEdit;
+        if (i === null) { drag = null; stroke = null; return; }
+        if (drag) { drag = null; scheduleMargin(c, i); return; }
+        if (!stroke) return;
+        s.margins[i].points.push(...stroke);
+        stroke = null;
+        scheduleMargin(c, i);
+      },
+      context: (_hit, ev) => {
+        const n = nearest(ev);
+        if (!n) return;
+        s.margins[n.i].points.splice(n.k, 1);
+        scheduleMargin(c, n.i);
+      },
+    };
+  },
+  leave: (c) => {
+    const s = c.state;
+    // a margin that was started but never closed is dropped
+    s.margins = s.margins.filter((m) => m.line);
+    s.marginEdit = null;
+    c.viewport.interaction = null;
+    for (let i = 0; i < 20; i++) c.viewport.setPoints(`mpts-${i}`, [], 0);
+  },
+  render(c) {
+    const s = c.state;
+    const out = el('div', {}, el('h3', {}, S.margin.title), el('p', { class: 'hint' }, S.margin.help));
+    s.margins.forEach((m, i) => {
+      const name = el('span', {}, `${S.arch[m.arch]} ${S.margin.item(i + 1)}${m.line ? '' : ` ${S.margin.drawing}`}`);
+      const edit = el('button', { class: i === s.marginEdit ? 'on' : '' }, S.margin.edit);
+      edit.onclick = () => { s.marginEdit = i === s.marginEdit ? null : i; drawMargins(c); c.refresh(); };
+      const rm = el('button', { 'data-act': 'remove-margin', title: S.load.remove }, '✕');
+      rm.onclick = () => { s.margins.splice(i, 1); s.marginEdit = null; invalidate(c); drawMargins(c); c.refresh(); };
+      out.append(el('div', { class: 'file' }, name, edit, rm));
+    });
+    const add = el('div', { class: 'row' });
+    for (const a of presentArches(s)) {
+      const b = el('button', { 'data-act': 'add-margin', 'data-arch': a }, S.margin.add(S.arch[a]));
+      b.onclick = () => { s.margins.push({ arch: a, points: [], line: null }); s.marginEdit = s.margins.length - 1; drawMargins(c); c.refresh(); };
+      add.append(b);
+    }
+    out.append(add);
+    if (s.marginEdit !== null) out.append(el('p', { class: 'hint' }, S.margin.drawHelp));
+    out.append(
+      numberField(S.margin.width, s.ditch.widthMm, 0.1, 0.3, 3, (v) => { s.ditch.widthMm = v; invalidate(c); c.refresh(); }, 'widthMm'),
+      numberField(S.margin.depth, s.ditch.depthMm, 0.1, 0.2, 3, (v) => { s.ditch.depthMm = v; invalidate(c); c.refresh(); }, 'depthMm'),
+    );
+    return out;
+  },
+  canNext: (c) => c.state.margins.every((m) => m.line || m.points.length === 0),
+};
 
 const base: Step = {
   async enter(c) {
@@ -501,6 +623,8 @@ async function build(c: Ctx) {
     frame,
     trim: Object.fromEntries(presentArches(s).map((a) => [a, s.trim[a].line!])),
     height: { upper: s.height.upper.auto ? 'auto' as const : s.height.upper.value, lower: s.height.lower.auto ? 'auto' as const : s.height.lower.value },
+    margins: s.margins.filter((m) => m.line).map((m) => ({ arch: m.arch, pathVerts: m.line!.pathVerts })),
+    ditch: s.ditch,
     hollow: s.hollow, hinge: null, // the user does not use the printed hinge (2026-12-12)
   };
   try {
@@ -557,4 +681,4 @@ const exportStep: Step = {
   canNext: () => false,
 };
 
-export const STEPS: Step[] = [load, occlusion, base, hollow, exportStep];
+export const STEPS: Step[] = [load, occlusion, margin, base, hollow, exportStep];

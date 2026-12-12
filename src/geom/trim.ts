@@ -8,7 +8,7 @@ const dist = (P: Float32Array, a: number, b: number) =>
   Math.hypot(P[3 * a] - P[3 * b], P[3 * a + 1] - P[3 * b + 1], P[3 * a + 2] - P[3 * b + 2]);
 
 /** Binary-heap Dijkstra over the vertex graph. */
-function dijkstra(m: IndexedMesh, adj: Uint32Array[], sources: number[], target = -1): { d: Float64Array; prev: Int32Array } {
+export function dijkstra(m: IndexedMesh, adj: Uint32Array[], sources: number[], target = -1): { d: Float64Array; prev: Int32Array } {
   const n = adj.length;
   const d = new Float64Array(n).fill(Infinity);
   const prev = new Int32Array(n).fill(-1);

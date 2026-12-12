@@ -70,3 +70,29 @@ describe('no hinge', () => {
     }
   }, 120000);
 });
+
+describe('ditch', () => {
+  it('a margin on the lower arch is ditched in the printed model', async () => {
+    const { marginLoop } = await import('../fixtures/margin');
+    const lower = synthArch({ arch: 'lower' });
+    const p = defaultParams(null, lower);
+    const plain = (await buildModels(null, lower, p)).lower!;
+    const { loop, dc } = marginLoop(lower);
+    const ditched = (await buildModels(null, lower, { ...p, margins: [{ arch: 'lower', pathVerts: loop }], ditch: { widthMm: 1, depthMm: 0.8 } })).lower!;
+    expect(validateForPrint(toManifold(ditched)).ok).toBe(true);
+    // just below the margin the scanned gum surface is no longer on the model
+    const r0 = Math.max(...Array.from(loop, dc));
+    const qd = new SurfaceQuery(ditched), qp = new SurfaceQuery(plain);
+    let n = 0, ok = 0;
+    for (let v = 0; v < lower.positions.length / 3; v++) {
+      const r = dc(v);
+      if (r < r0 + 0.25 || r > r0 + 0.6) continue;
+      const p3 = lower.positions.subarray(3 * v, 3 * v + 3);
+      n++;
+      // material is gone there: the nearest model surface is the ditch wall or floor, not the old gum
+      if (qd.closest(p3)!.distance > 0.2 && qp.closest(p3)!.distance < 0.05) ok++;
+    }
+    expect(n).toBeGreaterThan(5);
+    expect(ok / n).toBeGreaterThan(0.8);
+  }, 120000);
+});

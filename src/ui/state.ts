@@ -2,9 +2,11 @@ import type { Arch, Frame, IndexedMesh, Vec3 } from '../geom/mesh';
 import type { Role } from '../geom/roles';
 import type { TrimLine } from '../geom/trim';
 import { DEFAULT_HOLLOW, type HollowParams } from '../geom/hollow';
+import { DEFAULT_DITCH, type DitchParams } from '../geom/ditch';
 import { DEFAULT_HINGE, type HingeParams } from '../geom/hinge';
 
 export interface LoadedFile { name: string; mesh: IndexedMesh; role: Role | null; holesFilled?: number }
+export interface MarginState { arch: Arch; points: Vec3[]; line: TrimLine | null }
 export interface TrimState { mode: 'auto' | 'manual'; inset: number; line: TrimLine | null; points: Vec3[] }
 export interface HeightState { auto: boolean; value: number }
 
@@ -20,6 +22,10 @@ export interface AppState {
   tilt: { roll: number; pitch: number };
   trim: Record<Arch, TrimState>;
   height: Record<Arch, HeightState>;
+  /** margins (preps / abutments) to ditch below; edit = index being drawn */
+  margins: MarginState[];
+  marginEdit: number | null;
+  ditch: DitchParams;
   hollow: HollowParams;
   hinge: HingeParams;
   format: 'stl' | 'ply' | 'obj';
@@ -35,6 +41,7 @@ export function initialState(): AppState {
     frameBase: null, tilt: { roll: 0, pitch: 0 },
     trim: { upper: trim(), lower: trim() },
     height: { upper: { auto: true, value: 20 }, lower: { auto: true, value: 20 } },
+    margins: [], marginEdit: null, ditch: { ...DEFAULT_DITCH },
     hollow: { ...DEFAULT_HOLLOW }, hinge: { ...DEFAULT_HINGE }, format: 'stl',
     result: null, error: null, status: '',
   };

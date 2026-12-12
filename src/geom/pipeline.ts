@@ -1,5 +1,6 @@
 import { autoHeight, extrudeToBase } from './base';
 import { fitOcclusalFrame, fitSingleArchFrame } from './frame';
+import { DEFAULT_DITCH, ditchBelowMargin, type DitchParams } from './ditch';
 import { buildHinge, DEFAULT_HINGE, type HingeParams } from './hinge';
 import { DEFAULT_HOLLOW, hollowOpenBottom, ventCutter, type HollowParams } from './hollow';
 import { fromManifold, MeshInvalidError, toManifold, validateForPrint, type Manifold } from './manifold';
@@ -12,6 +13,9 @@ export interface BuildParams {
   trim: Partial<Record<Arch, TrimLine>>;
   height: Record<Arch, number | 'auto'>;
   hollow: HollowParams;
+  /** margins to ditch below (closed loops of vertex indices on that arch's scan) */
+  margins?: { arch: Arch; pathVerts: Uint32Array }[];
+  ditch?: DitchParams;
   /** null = no hinge (models are built on their own) */
   hinge: HingeParams | null;
 }
@@ -46,7 +50,10 @@ export async function buildModels(upper: IndexedMesh | null, lower: IndexedMesh 
     onProgress(`${arch}:base`, arch === 'upper' ? 5 : 25);
     const trim = p.trim[arch];
     if (!trim) throw new Error(`${name(arch)} 다듬는 선이 없습니다`);
-    const cut = cutAlongTrim(src[arch]!, trim, p.frame, arch);
+    let scan = src[arch]!;
+    // ditch below each margin first; vertex indices (and so the trim line) stay valid
+    for (const mg of p.margins ?? []) if (mg.arch === arch) scan = ditchBelowMargin(scan, mg.pathVerts, p.ditch ?? DEFAULT_DITCH);
+    const cut = cutAlongTrim(scan, trim, p.frame, arch);
     const minH = autoHeight(cut, p.frame, arch, { minBase: 1, minHeight: 0 });
     const h = p.height[arch] === 'auto' ? autoHeight(cut, p.frame, arch) : (p.height[arch] as number);
     if (h < minH) throw new Error(`${name(arch)} 모델 높이가 다듬는 선보다 낮습니다. ${Math.ceil(minH * 10) / 10}mm 이상으로 설정하세요`);

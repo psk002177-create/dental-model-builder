@@ -20,7 +20,7 @@ async function atBaseManual() {
   document.body.appendChild(root);
   const app = createApp(root, { backend, viewport: vp });
   await app.addFiles([{ name: 'LowerJaw.stl', buffer: writeBinaryStl(synthArch({ arch: 'lower' })) }]);
-  await app.next(); await app.next();
+  await app.next(); await app.next(); await app.next();
   await app.whenIdle();
   [...root.querySelectorAll('button')].find((b) => b.textContent === '직접 그리기')!.click();
   await app.whenIdle();
@@ -65,7 +65,7 @@ it('a closed model (scan that already has a base) can still be trimmed by hand',
   document.body.appendChild(root);
   const app = createApp(root, { backend: new InlineBackend(), viewport: vp });
   await app.addFiles([{ name: 'LowerJaw-modelbase.stl', buffer: writeBinaryStl(closed) }]);
-  await app.next(); await app.next();
+  await app.next(); await app.next(); await app.next();
   await app.whenIdle();
   // no open edge → no automatic line; the step must switch to drawing by hand and accept it
   expect(app.state.trim.lower.mode).toBe('manual');
