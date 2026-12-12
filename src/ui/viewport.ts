@@ -85,7 +85,9 @@ export class Viewport implements ViewportLike {
     g.computeVertexNormals();
     if (creased) g = toCreasedNormals(g, (35 * Math.PI) / 180);
     (g as unknown as { computeBoundsTree(): void }).computeBoundsTree();
-    const mat = new MeshStandardMaterial({ color, roughness: 0.65, side: DoubleSide, transparent: opacity < 1, opacity, clippingPlanes: this.clip });
+    const mat = new MeshStandardMaterial({ color, roughness: 0.65, side: DoubleSide, transparent: opacity < 1, opacity, clippingPlanes: this.clip,
+      // nudge the surface back in depth so a line lying exactly on it still shows
+      polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 });
     const mesh = new Mesh(g, mat);
     mesh.userData.id = id;
     mesh.userData.src = m;
@@ -105,19 +107,28 @@ export class Viewport implements ViewportLike {
   setPoints(id: string, pts: Vec3[], color: number, size = 0.5) {
     const g = this.overlay(id);
     if (!pts.length) return;
-    const inst = new InstancedMesh(new SphereGeometry(size, 12, 8), new MeshBasicMaterial({ color, depthTest: false }), pts.length);
-    inst.renderOrder = 10;
-    pts.forEach((p, i) => inst.setMatrixAt(i, new Matrix4().makeTranslation(p[0], p[1], p[2])));
-    g.add(inst);
+    // visible points solid; points hidden behind the model only faintly, so front and back can be told apart
+    for (const hidden of [false, true]) {
+      const mat = hidden
+        ? new MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.15, depthWrite: false })
+        : new MeshBasicMaterial({ color });
+      const inst = new InstancedMesh(new SphereGeometry(size, 12, 8), mat, pts.length);
+      inst.renderOrder = hidden ? 9 : 10;
+      pts.forEach((p, i) => inst.setMatrixAt(i, new Matrix4().makeTranslation(p[0], p[1], p[2])));
+      g.add(inst);
+    }
   }
 
   setLoop(id: string, pts: Vec3[], color: number) {
     const g = this.overlay(id);
     if (pts.length < 2) return;
     const geo = new BufferGeometry().setFromPoints(pts.map((p) => new Vector3(...p)));
-    const line = new LineLoop(geo, new LineBasicMaterial({ color, depthTest: false }));
-    line.renderOrder = 9;
-    g.add(line);
+    // the part of the line on the visible surface is drawn solid; the part behind the model only faintly
+    const front = new LineLoop(geo, new LineBasicMaterial({ color }));
+    front.renderOrder = 9;
+    const back = new LineLoop(geo, new LineBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.12, depthWrite: false }));
+    back.renderOrder = 8;
+    g.add(back, front);
   }
 
   setClip(plane: { point: Vec3; normal: Vec3 } | null) {
