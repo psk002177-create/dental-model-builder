@@ -147,3 +147,14 @@ it('clicking a step in the top bar jumps there, walking through the steps betwee
   for (let k = 0; k < 50 && app.step !== 0; k++) { await app.whenIdle(); await new Promise((r) => setTimeout(r, 10)); }
   expect(app.step).toBe(0);
 }, 120000);
+
+it('holes inside a loaded scan are filled automatically, and the user is told', async () => {
+  const { punchHole } = await import('../fixtures/holes');
+  const { boundaryLoops } = await import('../../src/geom/mesh');
+  const root = document.createElement('div');
+  document.body.appendChild(root);
+  const app = createApp(root, { backend: new InlineBackend() });
+  await app.addFiles([{ name: 'LowerJaw.stl', buffer: writeBinaryStl(punchHole(synthArch({ arch: 'lower' }))) }]);
+  expect(boundaryLoops(app.state.files[0].mesh).length).toBe(1);
+  expect(root.textContent).toContain('구멍 1개');
+}, 60000);

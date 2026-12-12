@@ -216,3 +216,43 @@ export function flipWinding(m: IndexedMesh): IndexedMesh {
 /** min/max without spreading into call arguments (spreads overflow the stack on large scans). */
 export function minOf(a: ArrayLike<number>): number { let m = Infinity; for (let i = 0; i < a.length; i++) if (a[i] < m) m = a[i]; return m; }
 export function maxOf(a: ArrayLike<number>): number { let m = -Infinity; for (let i = 0; i < a.length; i++) if (a[i] > m) m = a[i]; return m; }
+
+function loopLengthMm(P: Float32Array, l: Uint32Array): number {
+  let s = 0;
+  for (let i = 0; i < l.length; i++) {
+    const a = 3 * l[i], b = 3 * l[(i + 1) % l.length];
+    s += Math.hypot(P[a] - P[b], P[a + 1] - P[b + 1], P[a + 2] - P[b + 2]);
+  }
+  return s;
+}
+
+/** The scan's open outer edge: the boundary loop with the greatest length (null for a closed mesh). */
+export function outerLoop(m: IndexedMesh): Uint32Array | null {
+  let best: Uint32Array | null = null, bl = -1;
+  for (const l of boundaryLoops(m)) { const len = loopLengthMm(m.positions, l); if (len > bl) { bl = len; best = l; } }
+  return best;
+}
+
+/**
+ * Close the holes inside a scan (gaps the scanner missed), leaving its outer edge open.
+ * A loop counts as a hole when it is shorter than maxRatio × the outer edge. Each hole is closed by a fan
+ * around a new centre vertex, wound to match the surrounding triangles.
+ */
+export function fillHoles(m: IndexedMesh, opts: { maxRatio?: number } = {}): { mesh: IndexedMesh; filled: number } {
+  const maxRatio = opts.maxRatio ?? 0.3;
+  const P = m.positions;
+  const loops = boundaryLoops(m).map((l) => ({ l, len: loopLengthMm(P, l) })).sort((a, b) => b.len - a.len);
+  const holes = loops.slice(1).filter((h) => h.len < maxRatio * loops[0].len);
+  if (!holes.length) return { mesh: m, filled: 0 };
+  const nv = P.length / 3;
+  const pos = new Float32Array(P.length + 3 * holes.length);
+  pos.set(P);
+  const idx: number[] = Array.from(m.indices);
+  holes.forEach(({ l }, h) => {
+    const c = nv + h;
+    for (let i = 0; i < l.length; i++) for (let k = 0; k < 3; k++) pos[3 * c + k] += P[3 * l[i] + k] / l.length;
+    // boundary half-edge a→b belongs to an existing triangle, so the new triangle takes b→a
+    for (let i = 0; i < l.length; i++) idx.push(l[(i + 1) % l.length], l[i], c);
+  });
+  return { mesh: { positions: pos, indices: Uint32Array.from(idx) }, filled: holes.length };
+}

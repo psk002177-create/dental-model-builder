@@ -1,5 +1,5 @@
 import { toFrame } from './frame';
-import { boundaryLoops, compact, transformPoint, vertexAdjacency, type Arch, type Frame, type IndexedMesh, type Vec3 } from './mesh';
+import { boundaryLoops, compact, outerLoop, transformPoint, vertexAdjacency, type Arch, type Frame, type IndexedMesh, type Vec3 } from './mesh';
 
 /** A closed trim loop on the mesh. pathVerts = ordered vertex indices, consecutive ones share an edge. */
 export interface TrimLine { controlPoints: Vec3[]; pathVerts: Uint32Array }
@@ -77,9 +77,9 @@ export function autoTrimLine(m: IndexedMesh, insetMm = 1): TrimLine {
   for (let t = 0; t < I.length / 3; t++) {
     if (g[I[3 * t]] >= insetMm && g[I[3 * t + 1]] >= insetMm && g[I[3 * t + 2]] >= insetMm) keep.push(I[3 * t], I[3 * t + 1], I[3 * t + 2]);
   }
-  const loops = boundaryLoops({ positions: m.positions, indices: new Uint32Array(keep) });
-  if (!loops.length) throw new Error('자동 다듬는 선을 만들 수 없습니다');
-  const pathVerts = loops[0];
+  // the outer edge of the kept region (a hole in the scan leaves a shorter inner loop that must not win)
+  const pathVerts = outerLoop({ positions: m.positions, indices: new Uint32Array(keep) });
+  if (!pathVerts) throw new Error('자동 다듬는 선을 만들 수 없습니다');
   return { pathVerts, controlPoints: sampleControlPoints(m, pathVerts, 24) };
 }
 

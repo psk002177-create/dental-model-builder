@@ -145,7 +145,9 @@ const load: Step = {
         if (c.state.files.length) c.viewport.fit();
         c.refresh();
       };
-      list.append(el('div', { class: 'file' }, el('span', {}, f.name), sel, rm));
+      const name = el('span', {}, f.name);
+      if (f.holesFilled) name.append(el('small', { class: 'filled' }, ` ${S.load.holesFilled(f.holesFilled)}`));
+      list.append(el('div', { class: 'file' }, name, sel, rm));
     });
     const hint = !load.canNext(c) ? S.load.needBoth : c.state.files.some((f) => !f.role) ? S.load.pickRole : '';
     return el('div', {}, drop, input, list, el('p', { class: 'hint' }, hint), el('p', { class: 'hint' }, S.load.moveHelp));
@@ -155,10 +157,12 @@ const load: Step = {
     c.setStatus(S.load.reading);
     for (const f of files) {
       const raw = await c.backend.call('readMesh', f.buffer, f.name);
-      const mesh = await c.backend.call('cleanMesh', raw, {});
+      const cleaned = await c.backend.call('cleanMesh', raw, {});
+      // gaps the scanner missed inside the scan are closed right away; the outer edge stays open
+      const { mesh, filled } = await c.backend.call('fillHoles', cleaned, {});
       let role = await c.backend.call('guessRole', f.name);
       if (role && c.state.files.some((g) => g.role === role)) role = null;
-      c.state.files.push({ name: f.name, mesh, role });
+      c.state.files.push({ name: f.name, mesh, role, holesFilled: filled });
     }
     resetDerived(c);
     c.setStatus('');

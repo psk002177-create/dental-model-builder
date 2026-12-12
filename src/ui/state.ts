@@ -4,7 +4,7 @@ import type { TrimLine } from '../geom/trim';
 import { DEFAULT_HOLLOW, type HollowParams } from '../geom/hollow';
 import { DEFAULT_HINGE, type HingeParams } from '../geom/hinge';
 
-export interface LoadedFile { name: string; mesh: IndexedMesh; role: Role | null }
+export interface LoadedFile { name: string; mesh: IndexedMesh; role: Role | null; holesFilled?: number }
 export interface TrimState { mode: 'auto' | 'manual'; inset: number; line: TrimLine | null; points: Vec3[] }
 export interface HeightState { auto: boolean; value: number }
 

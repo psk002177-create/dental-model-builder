@@ -10,6 +10,7 @@ export const S = {
     pickRole: '회색 모델은 아직 상악/하악이 정해지지 않았습니다. 파일 옆에서 골라주세요.',
     moveHelp: '모델을 왼쪽 버튼으로 끌면 옮겨집니다 · 오른쪽 버튼: 회전 · 휠 버튼: 화면 이동 · 휠: 확대',
     remove: '삭제',
+    holesFilled: (n: number) => `구멍 ${n}개 메움`,
     reading: '파일 읽는 중…',
   },
   occlusion: {
