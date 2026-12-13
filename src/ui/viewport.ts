@@ -175,6 +175,16 @@ export class Viewport implements ViewportLike {
     this.controls.update();
   }
 
+  fitFrom(dir: Vec3, up: Vec3) {
+    this.fit();
+    const d = new Vector3(...dir).normalize();
+    const dist = this.camera.position.distanceTo(this.controls.target);
+    this.camera.position.copy(this.controls.target).addScaledVector(d, dist);
+    this.camera.up.set(...up);
+    this.camera.lookAt(this.controls.target);
+    this.controls.update();
+  }
+
   screenDistance(ev: PointerEvent | MouseEvent, p: Vec3) {
     const r = this.renderer.domElement.getBoundingClientRect();
     const v = new Vector3(...p).project(this.camera);

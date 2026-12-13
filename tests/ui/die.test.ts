@@ -67,14 +67,14 @@ it('the gum around a die is ditched by default, previewed in the margin step, an
   const box = root.querySelector<HTMLInputElement>('input[data-act="die-ditch"]')!;
   expect(box.checked).toBe(true);
   expect([...shown]).toContain('ditch-0');
-  while (app.step < 5) await app.next();
+  while (app.step < 4) await app.next();
   await app.whenIdle();
   expect((backend.built.at(-1) as { ditchCutters?: unknown[] }).ditchCutters).toHaveLength(1);
   while (app.step > 2) await app.prev();
   root.querySelector<HTMLInputElement>('input[data-act="die-ditch"]')!.click();
   await app.whenIdle();
   expect([...shown]).not.toContain('ditch-0');
-  while (app.step < 5) await app.next();
+  while (app.step < 4) await app.next();
   await app.whenIdle();
   expect((backend.built.at(-1) as { ditchCutters?: unknown[] }).ditchCutters).toHaveLength(0);
 }, 240000);
@@ -87,7 +87,7 @@ it('a die can be made removable: it is saved as its own piece', async () => {
   const rm = root.querySelector<HTMLInputElement>('input[data-act="die-removable"]')!;
   expect(rm.checked).toBe(false);
   rm.click();
-  while (app.step < 5) await app.next();
+  while (app.step < 4) await app.next();
   await app.whenIdle();
   expect((backend.built.at(-1) as unknown as { dies: { removable: boolean }[] }).dies[0].removable).toBe(true);
   expect(app.state.error).toBeNull();
@@ -101,7 +101,7 @@ it('export saves CHITUBOX-ready files, and can put every piece on one plate', as
   while (app.step < 2) await app.next();
   await app.whenIdle();
   root.querySelector<HTMLInputElement>('input[data-act="die-removable"]')!.click();
-  while (app.step < 5) await app.next();
+  while (app.step < 4) await app.next();
   await app.whenIdle();
   const calls: string[] = [];
   const orig = backend.call;

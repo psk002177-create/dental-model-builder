@@ -19,7 +19,7 @@ it('a label typed in the base step is engraved on the models', async () => {
   await app.whenIdle();
   const txt = root.querySelector<HTMLInputElement>('input[data-field="label"]')!;
   txt.value = '홍길동 1234'; txt.dispatchEvent(new Event('change'));
-  while (app.step < 5) await app.next();
+  while (app.step < 4) await app.next();
   await app.whenIdle();
   expect(built.at(-1)!.label).toEqual({ polys: [[[0, 0], [8, 0], [8, 3], [0, 3]]], depthMm: 0.6 });
   expect(app.state.result?.lower).toBeTruthy();

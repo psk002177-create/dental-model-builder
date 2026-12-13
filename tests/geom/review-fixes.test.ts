@@ -23,12 +23,14 @@ async function build(up: IndexedMesh, lo: IndexedMesh) {
 describe('review fixes', () => {
   it('vents are open in the final output (after the hinge is added)', async () => {
     const up = synthArch({ arch: 'upper' }), lo = synthArch({ arch: 'lower' });
-    const { p, out } = await build(up, lo);
+    // vents are off by default now (2026-12-14); the option still works when asked for
+    const p = { ...defaultParams(up, lo), hollow: { ...DEFAULT_HOLLOW, ventCount: 2 } };
+    const out = await buildModels(up, lo, p);
     for (const arch of ['upper', 'lower'] as Arch[]) {
       const src = arch === 'upper' ? up : lo;
       const cut = cutAlongTrim(src, p.trim[arch]!, p.frame, arch);
       const solid = extrudeToBase(cut, p.frame, arch, autoHeight(cut, p.frame, arch));
-      const vents = ventPlacements(toManifold(solid), p.frame, arch, DEFAULT_HOLLOW);
+      const vents = ventPlacements(toManifold(solid), p.frame, arch, p.hollow);
       expect(vents.length).toBe(2);
       const q = new SurfaceQuery(out[arch]!);
       for (const v of vents) {

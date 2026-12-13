@@ -19,6 +19,8 @@ export interface ViewportLike {
   setLoop(id: string, pts: Vec3[], color: number): void;
   setClip(plane: { point: Vec3; normal: Vec3 } | null): void;
   fit(): void;
+  /** fit, looking along -dir (camera placed toward dir) with `up` up on screen */
+  fitFrom?(dir: Vec3, up: Vec3): void;
   /** screen-space distance (px) from a pointer event to a world point */
   screenDistance(ev: PointerEvent | MouseEvent, p: Vec3): number;
   interaction: Interaction | null;

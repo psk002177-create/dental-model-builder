@@ -113,6 +113,21 @@ export function createApp(root: HTMLElement, deps: AppDeps) {
     return Math.max(0, Math.min(STEPS.length - 1, i));
   }
 
+  // the browser's back button (or a mouse back button) goes to the previous step instead of leaving the page
+  if (typeof history !== 'undefined') {
+    history.pushState({ app: 1 }, '');
+    window.addEventListener('popstate', () => {
+      history.pushState({ app: 1 }, '');
+      if (step > 0) void goto(neighbour(-1));
+    });
+  }
+  // closing or reloading the page with work loaded asks first
+  window.addEventListener('beforeunload', (e) => {
+    if (!state.files.length) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });
+
   prevBtn.onclick = () => goto(neighbour(-1));
   nextBtn.onclick = () => goto(neighbour(1));
   view.dataset.viewport = '1';

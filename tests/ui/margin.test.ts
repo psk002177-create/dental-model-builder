@@ -42,7 +42,7 @@ it('a margin drawn in the margin step is ditched when the model is built', async
   expect(app.state.ditch.depthMm).toBe(1.2);
   // remove + re-add is possible
   expect(root.querySelectorAll('button[data-act="remove-margin"]').length).toBe(1);
-  while (app.step < 5) await app.next();
+  while (app.step < 4) await app.next();
   await app.whenIdle();
   const p = backend.built.at(-1) as { margins: { arch: string }[]; ditch: { depthMm: number } };
   expect(p.margins.length).toBe(1);

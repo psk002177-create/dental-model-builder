@@ -1,6 +1,6 @@
 export const S = {
   appTitle: '모델 빌더',
-  steps: ['불러오기', '교합', '마진', '베이스', '할로우', '내보내기'],
+  steps: ['불러오기', '교합', '마진', '베이스', '내보내기'],
   prev: '이전',
   next: '다음',
   load: {
@@ -40,6 +40,7 @@ export const S = {
     dieItem: (arch: string, n: number) => `${arch} 지대치 ${n}`,
     noGum: '주변 잇몸을 찾지 못함',
     drawn: '스캔에 직접 그린 마진 (모델과 붙어 있는 지대치)',
+    previewHelp: '디칭·분리형 다이가 들어간 실제 모델을 만들어 보여줍니다 (수십 초 걸릴 수 있음).',
     add: (arch: string) => `${arch}에 마진 추가`,
     item: (n: number) => `마진 ${n}`,
     drawing: '(그리는 중)',
@@ -67,7 +68,7 @@ export const S = {
     autoHeight: '자동으로 되돌리기',
     computing: '계산 중…',
   },
-  hollow: { wall: '벽 두께(mm)', ventCount: '환기 구멍 개수', ventDia: '환기 구멍 지름(mm)', preview: '미리보기' },
+  hollow: { title: '할로우 (속 비우기, 바닥 열림)', wall: '벽 두께(mm)', preview: '결과 미리보기' },
   hinge: {
     pinDia: '핀 지름(mm)', holeClearance: '핀 구멍 여유(mm)', knuckleOD: '너클 바깥 지름(mm)', knuckleGap: '너클 사이 틈(mm)',
     offsetBehind: '최후방 치아 뒤 거리(mm)', axisHeight: '축 높이(교합평면 기준, mm)', armThickness: '받침 두께(mm)',
@@ -80,6 +81,7 @@ export const S = {
     pose: 'CHITUBOX용으로 저장 (바닥이 아래 · 판 가운데 · 다이는 포스트가 아래)',
     plate: '한 판에 모두 배치해 저장 (Saturn 3 Ultra)',
     plateName: '한판_배치',
+    partial: (why: string) => `일부만 완성됐습니다. 실패: ${why}. 완성된 모델은 저장할 수 있습니다.`,
     plateOk: '한 판(218.9×122.9mm)에 모두 들어갑니다.',
     plateTooBig: '한 판에 다 들어가지 않습니다. 따로 저장해 나눠 출력하세요.',
     dieName: (arch: string, n: number) => `${arch}_다이${n}`,

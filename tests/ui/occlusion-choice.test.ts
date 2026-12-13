@@ -48,7 +48,7 @@ it('occlusion can be turned off in the load step: the occlusion step is passed o
   await app.next(); await app.whenIdle();
   expect(app.step).toBe(2); // straight to margin
   expect(root.querySelector<HTMLButtonElement>('button[data-step="1"]')!.disabled).toBe(true);
-  while (app.step < 5) await app.next();
+  while (app.step < 4) await app.next();
   await app.whenIdle();
   const r = app.state.result!;
   expect(r.upper && r.lower).toBeTruthy();

@@ -7,6 +7,7 @@ import { biteMesh, bothArches, byRole as byRoleRaw, lowerMesh, presentArches, up
 import { S } from './strings.ko';
 import { textPolygons } from './text';
 import { SATURN3_ULTRA } from '../geom/layout';
+import type { BuildResult } from '../geom/pipeline';
 import type { ViewportLike } from './viewport-types';
 
 export interface Ctx {
@@ -665,11 +666,40 @@ const margin: Step = {
     out.append(
       numberField(S.margin.width, s.ditch.widthMm, 0.1, 0.3, 3, (v) => { s.ditch.widthMm = v; invalidate(c); schedulePreview(c); c.refresh(); }, 'widthMm'),
       numberField(S.margin.depth, s.ditch.depthMm, 0.1, 0.2, 3, (v) => { s.ditch.depthMm = v; invalidate(c); schedulePreview(c); c.refresh(); }, 'depthMm'),
+      el('p', { class: 'hint' }, S.margin.previewHelp), previewButton(c),
     );
     return out;
   },
   canNext: (c) => c.state.margins.every((m) => m.line || m.points.length === 0),
 };
+
+/** Occlusal plane(s) and trim lines (automatic where possible). Returns the arches that need a hand-drawn line. */
+async function prepareBase(c: Ctx, redoAuto: boolean): Promise<Arch[]> {
+  const s = c.state;
+  c.setStatus(S.base.computing);
+  if (!s.frameBase || redoAuto) {
+    if (bothArches(s) && s.occlusionMode === 'align') {
+      const f = await c.backend.call('fitOcclusalFrame', upperMesh(s)!, lowerMesh(s)!);
+      s.frameBase = { upper: f, lower: f };
+    } else {
+      // each arch on its own (only one, or occlusion skipped): each gets its own plane
+      const fr: Partial<Record<Arch, Frame>> = {};
+      for (const a of presentArches(s)) fr[a] = await c.backend.call('fitSingleArchFrame', archMesh(s, a), a);
+      s.frameBase = { upper: (fr.upper ?? fr.lower)!, lower: (fr.lower ?? fr.upper)! };
+    }
+  }
+  const noAuto: Arch[] = [];
+    for (const a of presentArches(s)) {
+      if (s.trim[a].line && (s.trim[a].mode !== 'auto' || !redoAuto)) continue;
+      try { await updateTrim(c, a); } catch {
+        // e.g. a scan that is already a closed model (has a base): no open edge to start an automatic line from
+        s.trim[a].mode = 'manual'; s.trim[a].points = []; s.trim[a].line = null;
+        drawTrim(c, a);
+        noAuto.push(a);
+      }
+    }
+  return noAuto;
+}
 
 const base: Step = {
   async enter(c) {
@@ -743,26 +773,7 @@ const base: Step = {
       },
     };
     // computed after the mouse is wired up, so drawing by hand works even if the automatic line cannot be made
-    c.setStatus(S.base.computing);
-    if (bothArches(s) && s.occlusionMode === 'align') {
-      const f = await c.backend.call('fitOcclusalFrame', upperMesh(s)!, lowerMesh(s)!);
-      s.frameBase = { upper: f, lower: f };
-    } else {
-      // each arch on its own (only one, or occlusion skipped): each gets its own plane
-      const fr: Partial<Record<Arch, Frame>> = {};
-      for (const a of presentArches(s)) fr[a] = await c.backend.call('fitSingleArchFrame', archMesh(s, a), a);
-      s.frameBase = { upper: (fr.upper ?? fr.lower)!, lower: (fr.lower ?? fr.upper)! };
-    }
-    const noAuto: Arch[] = [];
-    for (const a of presentArches(s)) {
-      if (s.trim[a].line && s.trim[a].mode !== 'auto') continue;
-      try { await updateTrim(c, a); } catch {
-        // e.g. a scan that is already a closed model (has a base): no open edge to start an automatic line from
-        s.trim[a].mode = 'manual'; s.trim[a].points = []; s.trim[a].line = null;
-        drawTrim(c, a);
-        noAuto.push(a);
-      }
-    }
+    const noAuto = await prepareBase(c, true);
     c.setStatus(noAuto.length ? S.base.noAuto : '');
   },
   leave: (c) => { c.viewport.interaction = null; },
@@ -775,9 +786,9 @@ const base: Step = {
     out.append(el('h3', {}, S.base.label), txt,
       numberField(S.base.labelHeight, s.label.heightMm, 0.5, 2, 6, (v) => { s.label.heightMm = v; invalidate(c); c.refresh(); }, 'labelHeight'),
       numberField(S.base.labelDepth, s.label.depthMm, 0.1, 0.3, 1.2, (v) => { s.label.depthMm = v; invalidate(c); c.refresh(); }, 'labelDepth'));
-    out.append(el('h3', {}, S.base.plane),
-      numberField(S.base.roll, s.tilt.roll, 0.5, -15, 15, (v) => { s.tilt.roll = v; void c.run(async () => { for (const a of presentArches(s)) await updateHeight(c, a); }); }),
-      numberField(S.base.pitch, s.tilt.pitch, 0.5, -15, 15, (v) => { s.tilt.pitch = v; void c.run(async () => { for (const a of presentArches(s)) await updateHeight(c, a); }); }));
+    // hollow (open bottom) is set here too
+    out.append(el('h3', {}, S.hollow.title),
+      numberField(S.hollow.wall, s.hollow.wall, 0.1, 1, 5, (v) => { s.hollow.wall = v; invalidate(c); c.refresh(); }, 'wall'));
     for (const a of presentArches(s)) {
       const t = s.trim[a];
       out.append(el('h3', {}, `${S.arch[a]} ${S.base.trim}`));
@@ -806,29 +817,31 @@ const base: Step = {
       reset.onclick = () => { h.auto = true; void c.run(() => updateHeight(c, a)); };
       out.append(reset);
     }
+    out.append(previewButton(c));
     return out;
   },
   canNext: (c) => presentArches(c.state).every((a) => !!c.state.trim[a].line),
 };
 
-// ---------- 4 할로우 / 5 힌지 ----------
-function paramStep(key: 'hollow' | 'hinge', fields: [string, string, number, number, number][]): Step {
-  return {
-    enter: async (c) => { clearOverlays(c); showResultOrScans(c); },
-    render(c) {
-      const params = c.state[key] as unknown as Record<string, number>;
-      const out = el('div', {});
-      if (key === 'hinge' && !bothArches(c.state)) return el('div', {}, el('p', {}, S.hinge.single));
-      for (const [name, label, stepv, min, max] of fields) {
-        out.append(numberField(label, params[name], stepv, min, max, (v) => { params[name] = name === 'ventCount' ? Math.round(v) : v; c.state.result = null; c.refresh(); }));
-      }
-      const pv = el('button', {}, S.hollow.preview);
-      pv.onclick = () => c.run(() => build(c));
-      out.append(pv);
-      return out;
-    },
-    canNext: () => true,
-  };
+/** Turn the view to look at the teeth from the front and above (the scans' own axes can point anywhere). */
+async function lookAtTeeth(c: Ctx) {
+  const s = c.state, a = presentArches(s)[0];
+  if (!a || !s.frameBase || !c.viewport.fitFrom) return;
+  const f = await frameOf(c, a);
+  const up: Vec3 = bothArches(s) || a === 'lower' ? f.z : [-f.z[0], -f.z[1], -f.z[2]];
+  c.viewport.fitFrom([f.y[0] + 1.2 * up[0], f.y[1] + 1.2 * up[1], f.y[2] + 1.2 * up[2]], up);
+}
+
+/** Build the models now and show them (margin and base steps). */
+function previewButton(c: Ctx) {
+  const b = el('button', { 'data-act': 'preview', class: 'primary' }, S.hollow.preview);
+  b.onclick = () => c.run(async () => {
+    const noAuto = await prepareBase(c, false);
+    if (noAuto.length && noAuto.length === presentArches(c.state).length) { c.setStatus(S.base.noAuto); return; }
+    await build(c);
+    await lookAtTeeth(c);
+  });
+  return b;
 }
 
 function showResultOrScans(c: Ctx) {
@@ -863,33 +876,32 @@ async function build(c: Ctx) {
     label: labelParams(s),
     hollow: s.hollow, hinge: null, // the user does not use the printed hinge (2026-12-12)
   };
-  try {
-    const fu = await frameOf(c, 'upper'), fl = await frameOf(c, 'lower');
-    if (bothArches(s) && fu !== fl && s.occlusionMode === 'skip') {
-      // separate planes: each arch is built on its own
-      const up = await c.backend.call('buildModels', upperMesh(s), null, { ...params, frame: fu });
-      const low = await c.backend.call('buildModels', null, lowerMesh(s), { ...params, frame: fl });
-      s.result = { ...up, ...low, dies: [...(up.dies ?? []), ...(low.dies ?? [])] };
-    } else s.result = await c.backend.call('buildModels', upperMesh(s), lowerMesh(s), params);
-    c.setStatus(S.export.done);
-  } catch (e) {
-    s.result = null;
-    const problems = ((e as { problems?: Vec3[] }).problems ?? []) as Vec3[];
-    c.viewport.setPoints('problems', problems, COLOR.bad, 0.8);
-    throw e;
+  // each model is built on its own, so one that fails does not stop the other from being saved
+  const result: BuildResult = {};
+  const fails: string[] = [], problems: Vec3[] = [];
+  for (const a of presentArches(s)) {
+    try {
+      const r = await c.backend.call('buildModels', a === 'upper' ? upperMesh(s) : null, a === 'lower' ? lowerMesh(s) : null, { ...params, frame: await frameOf(c, a) });
+      result[a] = r[a];
+      if (r.dies) (result.dies ??= []).push(...r.dies);
+    } catch (e) {
+      fails.push((e as Error).message);
+      problems.push(...(((e as { problems?: Vec3[] }).problems ?? []) as Vec3[]));
+    }
   }
+  if (!result.upper && !result.lower) { s.result = null; throw Object.assign(new Error(fails.join(' · ')), { problems }); }
+  s.result = result;
+  c.setStatus(fails.length ? S.export.partial(fails.join(' · ')) : S.export.done);
   clearOverlays(c);
   showResultOrScans(c);
+  c.viewport.setPoints('problems', problems, COLOR.bad, 0.8);
   c.viewport.fit();
 }
 
-const hollow = paramStep('hollow', [
-  ['wall', S.hollow.wall, 0.1, 1, 5], ['ventCount', S.hollow.ventCount, 1, 0, 2], ['ventDia', S.hollow.ventDia, 0.1, 1, 5],
-]);
 
 // ---------- 5 내보내기 (hinge step removed 2026-12-12: not used) ----------
 const exportStep: Step = {
-  async enter(c) { if (!c.state.result) await build(c); },
+  async enter(c) { if (!c.state.result) await build(c); await lookAtTeeth(c); },
   render(c) {
     const s = c.state;
     const out = el('div', {});
@@ -907,7 +919,7 @@ const exportStep: Step = {
     out.append(el('label', { class: 'check' }, pose, el('span', {}, S.export.pose)));
     for (const a of presentArches(s)) {
       const b = el('button', { 'data-act': 'download', class: 'primary' }, S.export.download(S.arch[a]));
-      b.disabled = !s.result;
+      b.disabled = !s.result?.[a];
       b.onclick = () => c.run(async () => save(c, s.pose ? await posed(c, { arch: a }) : s.result![a]!, `${S.arch[a]}_model`));
       out.append(b);
     }
@@ -923,7 +935,7 @@ const exportStep: Step = {
       // everything on one Saturn 3 Ultra plate, in one file
       const all = el('button', { 'data-act': 'download-plate' }, S.export.plate);
       all.onclick = () => c.run(async () => {
-        const items = [...presentArches(s).map((a) => posed(c, { arch: a })), ...(s.result!.dies ?? []).map((d) => posed(c, { die: d }))];
+        const items = [...presentArches(s).filter((a) => s.result![a]).map((a) => posed(c, { arch: a })), ...(s.result!.dies ?? []).map((d) => posed(c, { die: d }))];
         const { mesh, fits } = await c.backend.call('layoutPlate', await Promise.all(items), SATURN3_ULTRA);
         await save(c, mesh, S.export.plateName);
         c.setStatus(fits ? S.export.plateOk : S.export.plateTooBig);
@@ -956,7 +968,7 @@ async function save(c: Ctx, m: IndexedMesh, base: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export const STEPS: Step[] = [load, occlusion, margin, base, hollow, exportStep];
+export const STEPS: Step[] = [load, occlusion, margin, base, exportStep];
 
 function mergeMeshes(parts: IndexedMesh[]): IndexedMesh {
   let nv = 0, ni = 0;

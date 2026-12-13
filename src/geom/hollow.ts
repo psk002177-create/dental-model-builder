@@ -5,7 +5,8 @@ import { fromManifold, lib, type Manifold } from './manifold';
 import { minOf, maxOf, transformPoint, type Arch, type Frame, type IndexedMesh, type Vec3 } from './mesh';
 
 export interface HollowParams { wall: number; ventCount: number; ventDia: number }
-export const DEFAULT_HOLLOW: HollowParams = { wall: 2, ventCount: 2, ventDia: 2 };
+/** no vents: the user does not want them (2026-12-14); the bottom is open anyway */
+export const DEFAULT_HOLLOW: HollowParams = { wall: 2, ventCount: 0, ventDia: 2 };
 
 const GRID = 0.3;
 const BELOW = 1.5; // how far the cavity is pushed past the floor to open it
