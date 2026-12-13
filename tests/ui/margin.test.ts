@@ -20,7 +20,7 @@ it('a margin drawn in the margin step is ditched when the model is built', async
   document.body.appendChild(root);
   const app = createApp(root, { backend, viewport: vp });
   await app.addFiles([{ name: 'LowerJaw.stl', buffer: writeBinaryStl(synthArch({ arch: 'lower' })) }]);
-  await app.next(); await app.next();
+  while (app.step < 2) await app.next();
   await app.whenIdle();
   expect(root.querySelector('nav.steps')!.textContent).toContain('마진');
   const next = () => root.querySelector<HTMLButtonElement>('button[data-act="next"]')!;
@@ -42,7 +42,7 @@ it('a margin drawn in the margin step is ditched when the model is built', async
   expect(app.state.ditch.depthMm).toBe(1.2);
   // remove + re-add is possible
   expect(root.querySelectorAll('button[data-act="remove-margin"]').length).toBe(1);
-  for (let i = 0; i < 3; i++) await app.next();
+  while (app.step < 5) await app.next();
   await app.whenIdle();
   const p = backend.built.at(-1) as { margins: { arch: string }[]; ditch: { depthMm: number } };
   expect(p.margins.length).toBe(1);

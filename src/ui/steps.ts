@@ -19,6 +19,8 @@ export interface Ctx {
 export interface Step {
   render(c: Ctx): HTMLElement;
   canNext(c: Ctx): boolean;
+  /** true = this step does not apply now and is passed over */
+  skip?(c: Ctx): boolean;
   enter?(c: Ctx): Promise<void>;
   leave?(c: Ctx): void;
   addFiles?(c: Ctx, files: { name: string; buffer: ArrayBuffer }[]): Promise<void>;
@@ -165,6 +167,7 @@ function enableMove(c: Ctx, step: 'load' | 'occlusion') {
 }
 
 function clearOverlays(c: Ctx) {
+  for (let i = 0; i < 20; i++) c.viewport.setMesh(`ditch-${i}`, null);
   for (const id of ['upper', 'lower']) { c.viewport.setLoop(`trim-${id}`, [], 0); c.viewport.setPoints(`pts-${id}`, [], 0); }
   c.viewport.setPoints('picks', [], 0);
   c.viewport.setPoints('problems', [], 0);
@@ -228,6 +231,13 @@ const load: Step = {
       if (f.holesFilled) name.append(el('small', { class: 'filled' }, ` ${S.load.holesFilled(f.holesFilled)}`));
       list.append(el('div', { class: 'file' }, name, sel, rm));
     });
+    if (bothArches(c.state)) {
+      // occlusion is optional: without it each arch is made on its own and the occlusion step is passed over
+      const box = el('input', { type: 'checkbox', 'data-act': 'occlusion-toggle' }) as HTMLInputElement;
+      box.checked = c.state.occlusionMode === 'align';
+      box.onchange = () => { c.state.occlusionMode = box.checked ? 'align' : 'skip'; resetDerived(c); showScans(c, { bite: true, spread: true }); c.refresh(); };
+      list.append(el('label', { class: 'check' }, box, el('span', {}, S.load.occlusion)));
+    }
     const hint = !load.canNext(c) ? S.load.needBoth : c.state.files.some((f) => !f.role) ? S.load.pickRole : '';
     return el('div', {}, drop, input, list, el('p', { class: 'hint' }, hint), el('p', { class: 'hint' }, S.load.moveHelp));
   },
@@ -268,7 +278,11 @@ const load: Step = {
     c.viewport.fit();
   },
   enter: async (c) => { clearOverlays(c); showScans(c, { bite: true, spread: true }); enableMove(c, 'load'); },
-  leave: (c) => c.viewport.setMovable(null, null),
+  leave: (c) => {
+    c.viewport.setMovable(null, null);
+    // no occlusion: the arches are set apart here, since the occlusion step is passed over
+    if (bothArches(c.state) && c.state.occlusionMode === 'skip') setApart(c);
+  },
 };
 
 // ---------- 2 교합 ----------
@@ -283,7 +297,6 @@ const occlusion: Step = {
   async enter(c) {
     const s = c.state;
     clearOverlays(c);
-    if (bothArches(s) && s.occlusionMode === 'skip') { setApart(c); return; }
     showScans(c, { bite: !!biteMesh(s) });
     if (!bothArches(s)) return;
     enableMove(c, 'occlusion');
@@ -313,20 +326,6 @@ const occlusion: Step = {
     const s = c.state;
     const out = el('div', {});
     if (!bothArches(s)) return el('div', {}, el('p', {}, S.occlusion.single));
-    // occlusion is optional: without it each arch is made on its own
-    const mode = (m: 'align' | 'skip', act: string, label: string) => {
-      const b = el('button', { 'data-act': act, class: s.occlusionMode === m ? 'primary' : '' }, label);
-      b.onclick = () => {
-        if (s.occlusionMode === m) return;
-        s.occlusionMode = m;
-        s.aligned = { lower: null, bite: null };
-        void c.run(async () => { occlusion.leave!(c); await occlusion.enter!(c); c.viewport.fit(); });
-        c.refresh();
-      };
-      return b;
-    };
-    out.append(el('div', { class: 'row' }, mode('align', 'do-occlusion', S.occlusion.doIt), mode('skip', 'skip-occlusion', S.occlusion.skip)));
-    if (s.occlusionMode === 'skip') { out.append(el('p', {}, S.occlusion.skipped)); return out; }
     if (!s.occlusion) return out;
     out.append(el('p', { class: 'hint' }, S.occlusion.moveHelp));
     if (s.occlusion.inOcclusion) {
@@ -358,6 +357,7 @@ const occlusion: Step = {
     out.append(el('label', { class: 'field' }, clip, el('span', {}, S.occlusion.section)));
     return out;
   },
+  skip: (c) => !bothArches(c.state) || c.state.occlusionMode === 'skip',
   canNext: (c) => !bothArches(c.state) || c.state.occlusionMode === 'skip' || (!!c.state.occlusion && (c.state.occlusion.inOcclusion || !!c.state.alignMsg)),
 };
 
@@ -479,6 +479,66 @@ function drawMargins(c: Ctx) {
   });
 }
 
+/** Which way a die's top points (toward the teeth): +z of the lower arch's own plane, -z of the upper's. */
+const upDir = new WeakMap<IndexedMesh, Vec3>();
+async function occlusalUp(c: Ctx, a: Arch): Promise<Vec3> {
+  const m = archMesh(c.state, a);
+  let u = upDir.get(m);
+  if (!u) {
+    const z = (await c.backend.call('fitSingleArchFrame', m, a)).z;
+    u = a === 'lower' ? z : [-z[0], -z[1], -z[2]];
+    upDir.set(m, u);
+  }
+  return u;
+}
+
+/** Dies of the arches present, each with its arch and where it is now. */
+function diesNow(s: AppState) {
+  return s.files.flatMap((f) => {
+    const a = f.role === 'die' ? dieArch(f) : null;
+    return a && presentArches(s).includes(a) ? [{ f, arch: a, mesh: dieNow(s, f, a) }] : [];
+  });
+}
+
+/** Ditch rings around the dies that have ditching on (cached per die position, arch and groove size). */
+const cutterCache = new WeakMap<IndexedMesh, { key: string; cut: IndexedMesh | null }>();
+async function dieCutters(c: Ctx): Promise<{ arch: Arch; mesh: IndexedMesh | null; f: LoadedFile }[]> {
+  const s = c.state, out = [];
+  for (const d of diesNow(s)) {
+    if (d.f.ditch === false) continue;
+    const scan = archMesh(s, d.arch);
+    const key = `${s.ditch.widthMm}/${s.ditch.depthMm}/${s.files.indexOf(d.f)}`;
+    let hit = cutterCache.get(d.mesh);
+    if (!hit || hit.key !== key || (hit as { scan?: IndexedMesh }).scan !== scan) {
+      const cut = await c.backend.call('dieDitchCutter', d.mesh, scan, await occlusalUp(c, d.arch), s.ditch);
+      hit = { key, cut, scan } as typeof hit;
+      cutterCache.set(d.mesh, hit!);
+    }
+    out.push({ arch: d.arch, mesh: hit!.cut, f: d.f });
+  }
+  return out;
+}
+
+/** Margin step preview: pink rings where the gum around dies will be cut; drawn margins show the ditched scan. */
+async function previewDitch(c: Ctx) {
+  const s = c.state;
+  const cuts = await dieCutters(c);
+  for (let i = 0; i < 20; i++) c.viewport.setMesh(`ditch-${i}`, cuts[i]?.mesh ?? null, COLOR.margin, 0.45);
+  for (const a of presentArches(s)) {
+    let m = archMesh(s, a);
+    for (const mg of s.margins) if (mg.arch === a && mg.line) m = await c.backend.call('ditchBelowMargin', m, mg.line.pathVerts, s.ditch);
+    c.viewport.setMesh(a, m, COLOR[a]);
+  }
+}
+let previewBusy = false, previewDirty = false;
+function schedulePreview(c: Ctx) {
+  if (previewBusy) { previewDirty = true; return; }
+  previewBusy = true;
+  void c.run(async () => {
+    try { do { previewDirty = false; await previewDitch(c); } while (previewDirty); } finally { previewBusy = false; }
+  });
+}
+
 const marginBusy = new Set<number>();
 const marginDirty = new Set<number>();
 function scheduleMargin(c: Ctx, i: number) {
@@ -495,6 +555,7 @@ function scheduleMargin(c: Ctx, i: number) {
         m.line = m.points.length >= 3 ? await c.backend.call('pathFromControlPoints', archMesh(c.state, m.arch), m.points) : null;
         drawMargins(c);
       } while (marginDirty.has(i));
+      schedulePreview(c);
     } finally { marginBusy.delete(i); }
   });
 }
@@ -505,6 +566,7 @@ const margin: Step = {
     clearOverlays(c);
     showScans(c);
     drawMargins(c);
+    schedulePreview(c);
     let drag: { i: number; k: number } | null = null;
     let stroke: Vec3[] | null = null;
     const nearest = (ev: MouseEvent) => {
@@ -557,17 +619,31 @@ const margin: Step = {
     s.margins = s.margins.filter((m) => m.line);
     s.marginEdit = null;
     c.viewport.interaction = null;
-    for (let i = 0; i < 20; i++) c.viewport.setPoints(`mpts-${i}`, [], 0);
+    for (let i = 0; i < 20; i++) { c.viewport.setPoints(`mpts-${i}`, [], 0); c.viewport.setMesh(`ditch-${i}`, null); }
+    showScans(c);
   },
   render(c) {
     const s = c.state;
     const out = el('div', {}, el('h3', {}, S.margin.title), el('p', { class: 'hint' }, S.margin.help));
+    const dies = diesNow(s);
+    if (dies.length) {
+      out.append(el('p', {}, S.margin.dies));
+      const count: Record<string, number> = {};
+      for (const d of dies) {
+        count[d.arch] = (count[d.arch] ?? 0) + 1;
+        const box = el('input', { type: 'checkbox', 'data-act': 'die-ditch', 'data-i': String(s.files.indexOf(d.f)) }) as HTMLInputElement;
+        box.checked = d.f.ditch !== false;
+        box.onchange = () => { d.f.ditch = box.checked; invalidate(c); schedulePreview(c); };
+        out.append(el('label', { class: 'check' }, box, el('span', {}, S.margin.dieItem(S.arch[d.arch], count[d.arch]))));
+      }
+    }
+    out.append(el('p', { class: 'hint' }, S.margin.drawn));
     s.margins.forEach((m, i) => {
       const name = el('span', {}, `${S.arch[m.arch]} ${S.margin.item(i + 1)}${m.line ? '' : ` ${S.margin.drawing}`}`);
       const edit = el('button', { class: i === s.marginEdit ? 'on' : '' }, S.margin.edit);
       edit.onclick = () => { s.marginEdit = i === s.marginEdit ? null : i; drawMargins(c); c.refresh(); };
       const rm = el('button', { 'data-act': 'remove-margin', title: S.load.remove }, '✕');
-      rm.onclick = () => { s.margins.splice(i, 1); s.marginEdit = null; invalidate(c); drawMargins(c); c.refresh(); };
+      rm.onclick = () => { s.margins.splice(i, 1); s.marginEdit = null; invalidate(c); drawMargins(c); schedulePreview(c); c.refresh(); };
       out.append(el('div', { class: 'file' }, name, edit, rm));
     });
     const add = el('div', { class: 'row' });
@@ -579,8 +655,8 @@ const margin: Step = {
     out.append(add);
     if (s.marginEdit !== null) out.append(el('p', { class: 'hint' }, S.margin.drawHelp));
     out.append(
-      numberField(S.margin.width, s.ditch.widthMm, 0.1, 0.3, 3, (v) => { s.ditch.widthMm = v; invalidate(c); c.refresh(); }, 'widthMm'),
-      numberField(S.margin.depth, s.ditch.depthMm, 0.1, 0.2, 3, (v) => { s.ditch.depthMm = v; invalidate(c); c.refresh(); }, 'depthMm'),
+      numberField(S.margin.width, s.ditch.widthMm, 0.1, 0.3, 3, (v) => { s.ditch.widthMm = v; invalidate(c); schedulePreview(c); c.refresh(); }, 'widthMm'),
+      numberField(S.margin.depth, s.ditch.depthMm, 0.1, 0.2, 3, (v) => { s.ditch.depthMm = v; invalidate(c); schedulePreview(c); c.refresh(); }, 'depthMm'),
     );
     return out;
   },
@@ -760,10 +836,8 @@ async function build(c: Ctx) {
     height: { upper: s.height.upper.auto ? 'auto' as const : s.height.upper.value, lower: s.height.lower.auto ? 'auto' as const : s.height.lower.value },
     margins: s.margins.filter((m) => m.line).map((m) => ({ arch: m.arch, pathVerts: m.line!.pathVerts })),
     ditch: s.ditch,
-    dies: s.files.flatMap((f) => {
-      const a = f.role === 'die' ? dieArch(f) : null;
-      return a && presentArches(s).includes(a) ? [{ arch: a, mesh: dieNow(s, f, a) }] : [];
-    }),
+    dies: diesNow(s).map((d) => ({ arch: d.arch, mesh: d.mesh })),
+    ditchCutters: (await dieCutters(c)).flatMap((d) => (d.mesh ? [{ arch: d.arch, mesh: d.mesh }] : [])),
     hollow: s.hollow, hinge: null, // the user does not use the printed hinge (2026-12-12)
   };
   try {

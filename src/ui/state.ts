@@ -11,6 +11,8 @@ export interface LoadedFile {
   parent?: LoadedFile;
   /** die loaded on its own: the arch it was found to sit on */
   attach?: Arch | null;
+  /** die: ditch the gum around it (default on) */
+  ditch?: boolean;
 }
 export interface MarginState { arch: Arch; points: Vec3[]; line: TrimLine | null }
 export interface TrimState { mode: 'auto' | 'manual'; inset: number; line: TrimLine | null; points: Vec3[] }

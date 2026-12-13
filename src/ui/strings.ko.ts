@@ -4,6 +4,7 @@ export const S = {
   prev: '이전',
   next: '다음',
   load: {
+    occlusion: '교합 맞추기 (끄면 교합 단계를 건너뛰고 상악·하악을 각각 따로 만듭니다)',
     drop: '상악·하악·교합 스캔 파일을 여기에 끌어다 놓거나 클릭해서 선택하세요 (STL, PLY, OBJ)',
     role: { upper: '상악', lower: '하악', bite: '교합', die: '지대치', none: '사용 안 함' },
     dieOf: (name: string, n: number) => `${name} · 지대치 ${n}`,
@@ -16,9 +17,6 @@ export const S = {
   },
   occlusion: {
     checking: '교합 상태 확인 중…',
-    doIt: '교합 맞추기',
-    skip: '교합 안 함',
-    skipped: '교합을 맞추지 않습니다. 상악과 하악을 떨어뜨려 각각 따로 모델을 만듭니다.',
     ok: '상악과 하악이 이미 교합 위치에 있습니다. 그대로 진행하세요.',
     notOk: '상악과 하악이 교합 위치가 아닙니다. 대응점을 3개씩 찍어 맞춰주세요.',
     overlap: '상악과 하악이 일부 겹쳐 있습니다 (스캔 오차일 수 있음). 위치는 바꾸지 않습니다.',
@@ -35,7 +33,11 @@ export const S = {
   layers: { fade: '오른쪽으로 옮길수록 투명해집니다' },
   margin: {
     title: '마진 디칭 (지대치·어버트먼트)',
-    help: '마진선 아래로 홈을 파서 마진이 드러나게 합니다. 마진이 없으면 그냥 다음으로 넘어가세요.',
+    help: '마진 아래로 홈을 파서 마진이 드러나게 합니다. 분홍색이 파낼 자리입니다.',
+    dies: '지대치·어버트먼트 주변 자동 디칭',
+    dieItem: (arch: string, n: number) => `${arch} 지대치 ${n}`,
+    noGum: '주변 잇몸을 찾지 못함',
+    drawn: '스캔에 직접 그린 마진 (모델과 붙어 있는 지대치)',
     add: (arch: string) => `${arch}에 마진 추가`,
     item: (n: number) => `마진 ${n}`,
     drawing: '(그리는 중)',

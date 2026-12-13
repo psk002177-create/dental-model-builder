@@ -55,7 +55,9 @@ export function createApp(root: HTMLElement, deps: AppDeps) {
 
   function render() {
     bar.replaceChildren(...S.steps.map((t, i) => {
-      const tab = el('button', { 'data-step': String(i), class: i === step ? 'on' : i < step ? 'done' : '' }, `${i + 1} ${t}`);
+      const skipped = !!STEPS[i].skip?.(ctx);
+      const tab = el('button', { 'data-step': String(i), class: i === step ? 'on' : skipped ? 'skip' : i < step ? 'done' : '' }, `${i + 1} ${t}`) as HTMLButtonElement;
+      tab.disabled = skipped && i !== step;
       tab.onclick = () => void jump(i);
       return tab;
     }), el('span', { class: 'build', 'data-build': '' }, `버전 ${__BUILD__}`));
@@ -101,11 +103,18 @@ export function createApp(root: HTMLElement, deps: AppDeps) {
   async function jump(i: number) {
     await busy;
     if (i <= step) { if (i !== step) await goto(i); return; }
-    while (step < i && STEPS[step].canNext(ctx) && !state.error) await goto(step + 1);
+    while (step < i && STEPS[step].canNext(ctx) && !state.error) await goto(neighbour(1));
   }
 
-  prevBtn.onclick = () => goto(Math.max(0, step - 1));
-  nextBtn.onclick = () => goto(Math.min(STEPS.length - 1, step + 1));
+  /** The next / previous step, passing over steps that do not apply (e.g. occlusion with one arch or when skipped). */
+  function neighbour(dir: 1 | -1) {
+    let i = step + dir;
+    while (i > 0 && i < STEPS.length - 1 && STEPS[i].skip?.(ctx)) i += dir;
+    return Math.max(0, Math.min(STEPS.length - 1, i));
+  }
+
+  prevBtn.onclick = () => goto(neighbour(-1));
+  nextBtn.onclick = () => goto(neighbour(1));
   view.dataset.viewport = '1';
   render();
 
@@ -113,8 +122,8 @@ export function createApp(root: HTMLElement, deps: AppDeps) {
     get step() { return step; },
     state,
     viewEl: view,
-    next: () => goto(Math.min(STEPS.length - 1, step + 1)),
-    prev: () => goto(Math.max(0, step - 1)),
+    next: () => goto(neighbour(1)),
+    prev: () => goto(neighbour(-1)),
     addFiles: (files: { name: string; buffer: ArrayBuffer }[]) => ctx.run(() => STEPS[0].addFiles!(ctx, files)),
     whenIdle: () => busy,
   };

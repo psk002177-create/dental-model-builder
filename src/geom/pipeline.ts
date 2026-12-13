@@ -18,6 +18,8 @@ export interface BuildParams {
   ditch?: DitchParams;
   /** separately scanned dies, already in place on their arch; merged into that model */
   dies?: { arch: Arch; mesh: IndexedMesh }[];
+  /** closed cutters (ditch rings around dies) taken out of that arch's model before hollowing */
+  ditchCutters?: { arch: Arch; mesh: IndexedMesh }[];
   /** null = no hinge (models are built on their own) */
   hinge: HingeParams | null;
 }
@@ -72,7 +74,8 @@ export async function buildModels(upper: IndexedMesh | null, lower: IndexedMesh 
   const out: Partial<Record<Arch, IndexedMesh>> = {};
   for (const arch of arches) {
     onProgress(`${arch}:hollow`, arch === 'upper' ? 55 : 75);
-    const solid = toManifold(solids[arch]!);
+    let solid = toManifold(solids[arch]!);
+    for (const c of p.ditchCutters ?? []) if (c.arch === arch) solid = solid.subtract(toManifold(c.mesh));
     let final = hollowOpenBottom(solid, p.frame, arch, p.hollow);
     if (hinge) {
       final = final.add(arch === 'upper' ? hinge.upperPart : hinge.lowerPart);

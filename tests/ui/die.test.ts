@@ -58,3 +58,23 @@ it('a die loaded as its own file is recognised and attached to the arch it sits 
   await app.whenIdle();
   expect(backend.built.at(-1)!.dies).toEqual([expect.objectContaining({ arch: 'lower' })]);
 }, 180000);
+
+it('the gum around a die is ditched by default, previewed in the margin step, and can be turned off', async () => {
+  const lower = synthArch({ arch: 'lower' });
+  const { app, backend, shown, root } = await run([{ name: 'lower_model_with_abutment.stl', buffer: writeBinaryStl(combine(lower, dieOn(lower))) }]);
+  while (app.step < 2) await app.next();
+  await app.whenIdle();
+  const box = root.querySelector<HTMLInputElement>('input[data-act="die-ditch"]')!;
+  expect(box.checked).toBe(true);
+  expect([...shown]).toContain('ditch-0');
+  while (app.step < 5) await app.next();
+  await app.whenIdle();
+  expect((backend.built.at(-1) as { ditchCutters?: unknown[] }).ditchCutters).toHaveLength(1);
+  while (app.step > 2) await app.prev();
+  root.querySelector<HTMLInputElement>('input[data-act="die-ditch"]')!.click();
+  await app.whenIdle();
+  expect([...shown]).not.toContain('ditch-0');
+  while (app.step < 5) await app.next();
+  await app.whenIdle();
+  expect((backend.built.at(-1) as { ditchCutters?: unknown[] }).ditchCutters).toHaveLength(0);
+}, 240000);

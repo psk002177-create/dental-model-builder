@@ -40,21 +40,32 @@ it('loaded scans are shown side by side, not on top of each other; the occlusion
   expect(apart(vp.shown.get('upper')!, vp.shown.get('lower')!)).toBe(false);
 }, 60000);
 
-it('occlusion can be skipped: each arch is then made on its own, set apart from the other', async () => {
+it('occlusion can be turned off in the load step: the occlusion step is passed over and each arch is made on its own, set apart', async () => {
   const { root, app } = await setup();
+  const box = root.querySelector<HTMLInputElement>('input[data-act="occlusion-toggle"]')!;
+  expect(box.checked).toBe(true);
+  box.click();
   await app.next(); await app.whenIdle();
-  root.querySelector<HTMLButtonElement>('button[data-act="skip-occlusion"]')!.click();
+  expect(app.step).toBe(2); // straight to margin
+  expect(root.querySelector<HTMLButtonElement>('button[data-step="1"]')!.disabled).toBe(true);
+  while (app.step < 5) await app.next();
   await app.whenIdle();
-  expect(root.querySelector<HTMLButtonElement>('button[data-act="next"]')!.disabled).toBe(false);
-  for (let i = 0; i < 4; i++) await app.next();
-  await app.whenIdle();
-  expect(app.step).toBe(5);
   const r = app.state.result!;
   expect(r.upper && r.lower).toBeTruthy();
   expect(apart(r.upper!, r.lower!)).toBe(true);
-  // and it can be switched back
-  for (let i = 0; i < 4; i++) await app.prev();
-  root.querySelector<HTMLButtonElement>('button[data-act="do-occlusion"]')!.click();
-  await app.whenIdle();
+  // back from margin skips occlusion too, and turning it on again brings the arches back together
+  while (app.step > 0) await app.prev();
+  root.querySelector<HTMLInputElement>('input[data-act="occlusion-toggle"]')!.click();
   expect(app.state.aligned.lower).toBeNull();
+  await app.next(); await app.whenIdle();
+  expect(app.step).toBe(1);
 }, 180000);
+
+it('with one arch the occlusion step is passed over', async () => {
+  const root = document.createElement('div');
+  document.body.appendChild(root);
+  const app = createApp(root, { backend: new InlineBackend(), viewport: new Vp() });
+  await app.addFiles([{ name: 'LowerJaw.stl', buffer: writeBinaryStl(synthArch({ arch: 'lower' })) }]);
+  await app.next(); await app.whenIdle();
+  expect(app.step).toBe(2);
+}, 60000);

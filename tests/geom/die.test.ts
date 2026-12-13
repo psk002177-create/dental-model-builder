@@ -1,6 +1,7 @@
 import { beforeAll, expect, it } from 'vitest';
 import { synthArch } from '../fixtures/synth';
 import { attachArch, looksLikeDie } from '../../src/geom/die';
+import { dieDitchCutter } from '../../src/geom/ditch';
 import { buildModels, defaultParams } from '../../src/geom/pipeline';
 import { fromManifold, getManifold, lib, toManifold, validateForPrint } from '../../src/geom/manifold';
 import { toFrame } from '../../src/geom/frame';
@@ -46,3 +47,37 @@ it('a die is merged into its model as one printable piece, cut flat at the floor
   for (let v = 0; v < plain.positions.length / 3; v++) plainMin = Math.min(plainMin, transformPoint(T, plain.positions.subarray(3 * v, 3 * v + 3))[2]);
   expect(minZ).toBeGreaterThan(plainMin - 1e-3); // nothing sticks out under the floor
 }, 120000);
+
+/** a round die (abutment) standing on the lower arch's highest point, its root far below the floor */
+function roundDieOn(lower: IndexedMesh): { die: IndexedMesh; c: number[] } {
+  const P = lower.positions;
+  let top = 0;
+  for (let v = 0; v < P.length / 3; v++) if (P[3 * v + 2] > P[3 * top + 2]) top = v;
+  const c = [P[3 * top], P[3 * top + 1], P[3 * top + 2]];
+  return { die: fromManifold(lib().Manifold.cylinder(40, 2, 2, 48, true).translate([c[0], c[1], c[2] + 3 - 20])), c };
+}
+
+it('ditching around a die: the model is cut down in a ring around the die, and the die stays whole', async () => {
+  const lower = synthArch({ arch: 'lower' });
+  const { die, c } = roundDieOn(lower);
+  const p = defaultParams(null, lower);
+  const cutter = dieDitchCutter(die, lower, p.frame.z, { widthMm: 1, depthMm: 1 })!;
+  expect(cutter).not.toBeNull();
+  expect(toManifold(cutter).volume()).toBeGreaterThan(1);
+  const ringTop = (m: IndexedMesh) => {
+    let h = -Infinity;
+    for (let v = 0; v < m.positions.length / 3; v++) {
+      const x = m.positions[3 * v] - c[0], y = m.positions[3 * v + 1] - c[1], r = Math.hypot(x, y);
+      if (r > 2.3 && r < 2.9) h = Math.max(h, m.positions[3 * v + 2]);
+    }
+    return h;
+  };
+  const plain = (await buildModels(null, lower, { ...p, hinge: null, dies: [{ arch: 'lower', mesh: die }] })).lower!;
+  const ditched = (await buildModels(null, lower, { ...p, hinge: null, dies: [{ arch: 'lower', mesh: die }], ditchCutters: [{ arch: 'lower', mesh: cutter }] })).lower!;
+  expect(validateForPrint(toManifold(ditched)).ok).toBe(true);
+  expect(ringTop(ditched)).toBeLessThan(ringTop(plain) - 0.5);
+  // the die's top is untouched
+  let top = -Infinity;
+  for (let v = 0; v < ditched.positions.length / 3; v++) top = Math.max(top, ditched.positions[3 * v + 2]);
+  expect(top).toBeCloseTo(c[2] + 3, 2);
+}, 180000);

@@ -54,7 +54,7 @@ it('works with only one arch loaded', async () => {
   document.body.appendChild(root);
   const app = createApp(root, { backend: new InlineBackend() });
   await app.addFiles([{ name: 'LowerJaw.stl', buffer: writeBinaryStl(synthArch({ arch: 'lower' })) }]);
-  for (let i = 0; i < 5; i++) {
+  while (app.step < 5) {
     expect(root.querySelector<HTMLButtonElement>('button[data-act="next"]')!.disabled, `step ${app.step}`).toBe(false);
     await app.next();
   }
