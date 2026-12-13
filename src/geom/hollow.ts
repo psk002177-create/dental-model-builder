@@ -14,7 +14,7 @@ const mat = (T: { m: Float64Array }) => Array.from(T.m) as unknown as Parameters
 
 interface FrameModel { mesh: IndexedMesh; floorZ: number; up: 1 | -1 }
 
-function inFrame(solid: Manifold, frame: Frame, arch: Arch): FrameModel {
+export function inFrame(solid: Manifold, frame: Frame, arch: Arch): FrameModel {
   const mesh = fromManifold(solid.transform(mat(toFrame(frame))));
   let mn = Infinity, mx = -Infinity;
   for (let i = 2; i < mesh.positions.length; i += 3) { mn = Math.min(mn, mesh.positions[i]); mx = Math.max(mx, mesh.positions[i]); }

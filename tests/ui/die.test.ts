@@ -94,3 +94,26 @@ it('a die can be made removable: it is saved as its own piece', async () => {
   expect(app.state.result?.dies).toHaveLength(1);
   expect(root.querySelectorAll('button[data-act="download-die"]')).toHaveLength(1);
 }, 240000);
+
+it('export saves CHITUBOX-ready files, and can put every piece on one plate', async () => {
+  const lower = synthArch({ arch: 'lower' });
+  const { app, backend, root } = await run([{ name: 'lower_model_with_abutment.stl', buffer: writeBinaryStl(combine(lower, dieOn(lower))) }]);
+  while (app.step < 2) await app.next();
+  await app.whenIdle();
+  root.querySelector<HTMLInputElement>('input[data-act="die-removable"]')!.click();
+  while (app.step < 5) await app.next();
+  await app.whenIdle();
+  const calls: string[] = [];
+  const orig = backend.call;
+  backend.call = ((fn: string, ...a: unknown[]) => { calls.push(fn); return (orig as (f: string, ...x: unknown[]) => Promise<unknown>)(fn, ...a); }) as never;
+  URL.createObjectURL = () => 'blob:x'; URL.revokeObjectURL = () => {};
+  expect(root.querySelector<HTMLInputElement>('input[data-act="pose"]')!.checked).toBe(true);
+  root.querySelector<HTMLButtonElement>('button[data-act="download"]')!.click();
+  await app.whenIdle();
+  expect(calls).toContain('printPose');
+  root.querySelector<HTMLButtonElement>('button[data-act="download-plate"]')!.click();
+  await app.whenIdle();
+  expect(calls).toContain('layoutPlate');
+  expect(app.state.error).toBeNull();
+  expect(app.state.status).toContain('한 판');
+}, 240000);

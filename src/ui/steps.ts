@@ -5,6 +5,8 @@ import type { Backend } from './backend';
 import { el } from './app';
 import { biteMesh, bothArches, byRole as byRoleRaw, lowerMesh, presentArches, upperMesh, type AppState, type LoadedFile } from './state';
 import { S } from './strings.ko';
+import { textPolygons } from './text';
+import { SATURN3_ULTRA } from '../geom/layout';
 import type { ViewportLike } from './viewport-types';
 
 export interface Ctx {
@@ -767,6 +769,12 @@ const base: Step = {
   render(c) {
     const s = c.state;
     const out = el('div', {});
+    // label engraved on the front of the base (same text on each model)
+    const txt = el('input', { type: 'text', 'data-field': 'label', maxlength: '24', placeholder: S.base.labelHint, value: s.label.text }) as HTMLInputElement;
+    txt.onchange = () => { s.label.text = txt.value; invalidate(c); };
+    out.append(el('h3', {}, S.base.label), txt,
+      numberField(S.base.labelHeight, s.label.heightMm, 0.5, 2, 6, (v) => { s.label.heightMm = v; invalidate(c); c.refresh(); }, 'labelHeight'),
+      numberField(S.base.labelDepth, s.label.depthMm, 0.1, 0.3, 1.2, (v) => { s.label.depthMm = v; invalidate(c); c.refresh(); }, 'labelDepth'));
     out.append(el('h3', {}, S.base.plane),
       numberField(S.base.roll, s.tilt.roll, 0.5, -15, 15, (v) => { s.tilt.roll = v; void c.run(async () => { for (const a of presentArches(s)) await updateHeight(c, a); }); }),
       numberField(S.base.pitch, s.tilt.pitch, 0.5, -15, 15, (v) => { s.tilt.pitch = v; void c.run(async () => { for (const a of presentArches(s)) await updateHeight(c, a); }); }));
@@ -834,6 +842,11 @@ function showResultOrScans(c: Ctx) {
   (r.dies ?? []).forEach((p, k) => { if (rd[k]) c.viewport.setMesh(`die-${c.state.files.indexOf(rd[k].f)}`, p.mesh, COLOR.die[p.arch], 1, true); });
 }
 
+function labelParams(s: AppState) {
+  const polys = textPolygons(s.label.text, s.label.heightMm);
+  return polys ? { polys, depthMm: s.label.depthMm } : null;
+}
+
 async function build(c: Ctx) {
   const s = c.state;
   s.error = null;
@@ -847,6 +860,7 @@ async function build(c: Ctx) {
     ditch: s.ditch,
     dies: diesNow(s).map((d) => ({ arch: d.arch, mesh: d.mesh, removable: !!d.f.removable })),
     ditchCutters: (await dieCutters(c)).flatMap((d) => (d.mesh ? [{ arch: d.arch, mesh: d.mesh }] : [])),
+    label: labelParams(s),
     hollow: s.hollow, hinge: null, // the user does not use the printed hinge (2026-12-12)
   };
   try {
@@ -887,10 +901,14 @@ const exportStep: Step = {
     }
     fmt.onchange = () => { s.format = fmt.value as AppState['format']; };
     out.append(el('label', { class: 'field' }, el('span', {}, S.export.format), fmt));
+    const pose = el('input', { type: 'checkbox', 'data-act': 'pose' }) as HTMLInputElement;
+    pose.checked = s.pose;
+    pose.onchange = () => { s.pose = pose.checked; };
+    out.append(el('label', { class: 'check' }, pose, el('span', {}, S.export.pose)));
     for (const a of presentArches(s)) {
       const b = el('button', { 'data-act': 'download', class: 'primary' }, S.export.download(S.arch[a]));
       b.disabled = !s.result;
-      b.onclick = () => c.run(() => save(c, s.result![a]!, `${S.arch[a]}_model`));
+      b.onclick = () => c.run(async () => save(c, s.pose ? await posed(c, { arch: a }) : s.result![a]!, `${S.arch[a]}_model`));
       out.append(b);
     }
     const n: Record<string, number> = {};
@@ -898,14 +916,33 @@ const exportStep: Step = {
       n[p.arch] = (n[p.arch] ?? 0) + 1;
       const label = S.export.dieName(S.arch[p.arch], n[p.arch]);
       const b = el('button', { 'data-act': 'download-die', class: 'primary' }, S.export.download(label));
-      b.onclick = () => c.run(() => save(c, p.mesh, label));
+      b.onclick = () => c.run(async () => save(c, s.pose ? await posed(c, { die: p }) : p.mesh, label));
       out.append(b);
     });
+    if (s.result) {
+      // everything on one Saturn 3 Ultra plate, in one file
+      const all = el('button', { 'data-act': 'download-plate' }, S.export.plate);
+      all.onclick = () => c.run(async () => {
+        const items = [...presentArches(s).map((a) => posed(c, { arch: a })), ...(s.result!.dies ?? []).map((d) => posed(c, { die: d }))];
+        const { mesh, fits } = await c.backend.call('layoutPlate', await Promise.all(items), SATURN3_ULTRA);
+        await save(c, mesh, S.export.plateName);
+        c.setStatus(fits ? S.export.plateOk : S.export.plateTooBig);
+      });
+      out.append(all);
+    }
     if (!s.result && s.error) out.append(el('p', { class: 'error' }, S.export.failed));
     return out;
   },
   canNext: () => false,
 };
+
+/** A model (base down, front toward +Y) or a removable die (post down), set on the plate and centred. */
+async function posed(c: Ctx, what: { arch?: Arch; die?: { mesh: IndexedMesh; up: Vec3 } }): Promise<IndexedMesh> {
+  if (what.die) return c.backend.call('printPose', what.die.mesh, what.die.up);
+  const a = what.arch!, f = await frameOf(c, a);
+  const up: Vec3 = a === 'lower' ? f.z : [-f.z[0], -f.z[1], -f.z[2]];
+  return c.backend.call('printPose', c.state.result![a]!, up, f.y);
+}
 
 async function save(c: Ctx, m: IndexedMesh, base: string) {
   const s = c.state;

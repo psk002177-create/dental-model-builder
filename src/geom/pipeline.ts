@@ -2,6 +2,7 @@ import { autoHeight, extrudeToBase } from './base';
 import { fitOcclusalFrame, fitSingleArchFrame } from './frame';
 import { DEFAULT_DITCH, ditchBelowMargin, type DitchParams } from './ditch';
 import { removableDie } from './sawdie';
+import { labelCutter, type LabelParams } from './label';
 import { buildHinge, DEFAULT_HINGE, type HingeParams } from './hinge';
 import { DEFAULT_HOLLOW, hollowOpenBottom, ventCutter, type HollowParams } from './hollow';
 import { fromManifold, lib, MeshInvalidError, toManifold, validateForPrint, type Manifold } from './manifold';
@@ -21,12 +22,14 @@ export interface BuildParams {
   dies?: { arch: Arch; mesh: IndexedMesh; removable?: boolean }[];
   /** closed cutters (ditch rings around dies) taken out of that arch's model before hollowing */
   ditchCutters?: { arch: Arch; mesh: IndexedMesh }[];
+  /** text engraved into the front wall of the base */
+  label?: LabelParams | null;
   /** null = no hinge (models are built on their own) */
   hinge: HingeParams | null;
 }
 
 /** The models per arch, and removable dies as their own pieces. */
-export type BuildResult = Partial<Record<Arch, IndexedMesh>> & { dies?: { arch: Arch; mesh: IndexedMesh }[] };
+export type BuildResult = Partial<Record<Arch, IndexedMesh>> & { dies?: { arch: Arch; mesh: IndexedMesh; up: Vec3 }[] };
 
 export type Progress = (step: string, pct: number) => void;
 
@@ -86,6 +89,10 @@ export async function buildModels(upper: IndexedMesh | null, lower: IndexedMesh 
       const vents = ventCutter(solid, p.frame, arch, p.hollow);
       if (vents) final = final.subtract(vents); // re-open vents in case hinge material covers them
     }
+    if (p.label) {
+      const cut = labelCutter(solid, p.frame, arch, p.label);
+      if (cut) final = final.subtract(cut);
+    }
     for (const d of p.dies ?? []) {
       if (d.arch !== arch) continue;
       if (d.removable) {
@@ -100,7 +107,7 @@ export async function buildModels(upper: IndexedMesh | null, lower: IndexedMesh 
           final = keep.length === 1 ? keep[0] : lib().Manifold.union(keep);
           const v = validateForPrint(piece);
           if (!v.ok) throw new MeshInvalidError(`${name(arch)} 분리형 다이가 출력 가능한 상태가 아닙니다`, v.problems);
-          (out.dies ??= []).push({ arch, mesh: fromManifold(piece) });
+          (out.dies ??= []).push({ arch, mesh: fromManifold(piece), up: parts.axis });
           continue;
         }
       }

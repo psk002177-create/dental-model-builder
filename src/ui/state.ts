@@ -44,9 +44,13 @@ export interface AppState {
   margins: MarginState[];
   marginEdit: number | null;
   ditch: DitchParams;
+  /** text engraved on the front of the base */
+  label: { text: string; heightMm: number; depthMm: number };
   hollow: HollowParams;
   hinge: HingeParams;
   format: 'stl' | 'ply' | 'obj';
+  /** saved files are turned base-down and centred, ready for CHITUBOX */
+  pose: boolean;
   result: BuildResult | null;
   error: { message: string; problems: Vec3[] } | null;
   status: string;
@@ -60,7 +64,8 @@ export function initialState(): AppState {
     trim: { upper: trim(), lower: trim() },
     height: { upper: { auto: true, value: 20 }, lower: { auto: true, value: 20 } },
     display: {}, margins: [], marginEdit: null, ditch: { ...DEFAULT_DITCH },
-    hollow: { ...DEFAULT_HOLLOW }, hinge: { ...DEFAULT_HINGE }, format: 'stl',
+    label: { text: '', heightMm: 3, depthMm: 0.6 },
+    hollow: { ...DEFAULT_HOLLOW }, hinge: { ...DEFAULT_HINGE }, format: 'stl', pose: true,
     result: null, error: null, status: '',
   };
 }

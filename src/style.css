@@ -39,3 +39,4 @@ input[type=file] { display: none; }
 .layers input[type=range] { width: 100%; }
 .check { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
 .die-row { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; border-bottom: 1px solid #e5e7eb; }
+input[data-field=label] { width: 100%; box-sizing: border-box; padding: 6px; font-size: 14px; }

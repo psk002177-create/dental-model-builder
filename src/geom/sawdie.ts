@@ -13,7 +13,7 @@ export const SAW = { postMm: 8, taper: 0.85, clearanceMm: 0.1, wallMm: 2 };
  * top + post = the die piece; socket = taken out of the model; sleeve = added to the model (keep it inside the solid).
  */
 export function removableDie(die: IndexedMesh, scan: IndexedMesh, up: Vec3, ditch: DitchParams):
-  { top: IndexedMesh; post: IndexedMesh; socket: IndexedMesh; sleeve: IndexedMesh } | null {
+  { top: IndexedMesh; post: IndexedMesh; socket: IndexedMesh; sleeve: IndexedMesh; axis: Vec3 } | null {
   const f = dieProfile(die, scan, up, ditch.widthMm);
   if (!f) return null;
   const K = f.K;
@@ -42,5 +42,5 @@ export function removableDie(die: IndexedMesh, scan: IndexedMesh, up: Vec3, ditc
   const sleeve = axialPrism(f, add(rFlat, cl + w, t), cut - L - 0.3 - w, add(rFlat, cl + w), cut - 0.3);
   const n = f.z;
   const top = fromManifold(toManifold(die).trimByPlane(n, cut));
-  return { top, post, socket, sleeve };
+  return { top, post, socket, sleeve, axis: f.z };
 }

@@ -9,12 +9,13 @@ import { autoHeight, extrudeToBase } from '../geom/base';
 import { buildModels, defaultParams, type Progress } from '../geom/pipeline';
 import { MeshInvalidError } from '../geom/manifold';
 import { dieDitchCutter, ditchBelowMargin } from '../geom/ditch';
+import { layoutPlate, printPose } from '../geom/layout';
 
 /** Functions the UI may call in the worker. */
 export const API = {
   readMesh, cleanMesh, fillHoles, splitComponents, looksLikeDie, attachArch, guessRole, occlusionStatus, kabsch, icp, alignWithBite, fitOcclusalFrame, fitSingleArchFrame, tiltFrame,
   autoTrimLine, pathFromControlPoints, cutAlongTrim, autoHeight, extrudeToBase,
-  dieDitchCutter, ditchBelowMargin,
+  dieDitchCutter, ditchBelowMargin, printPose, layoutPlate,
   defaultParams, buildModels, writeBinaryStl, writePly, writeObj,
 };
 export type ApiName = keyof typeof API;
