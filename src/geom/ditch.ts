@@ -81,13 +81,24 @@ export function ditchBelowMargin(m: IndexedMesh, loop: Uint32Array, p: DitchPara
   return { positions: out, indices: I };
 }
 
+export interface DieProfile {
+  K: number; z: Vec3; U: Vec3; V: Vec3; cx: number; cy: number;
+  /** gum height around the die per direction (along z) */
+  g: Float64Array;
+  /** die outline radius at gum height per direction */
+  rIn: Float64Array;
+  /** die vertices per direction: radius and height */
+  at: { r: number; h: number }[][];
+  /** point at radius r, direction bin k (centre of bin), height h */
+  point(r: number, k: number, h: number): Vec3;
+}
+
 /**
- * Ditch around a separately scanned die / abutment: a closed ring-shaped cutter that, subtracted from the solid
- * model (before hollowing), lowers the gum in a band widthMm wide around the die to depthMm below where the die
- * meets the gum. Seen from `up` (toward the die's top), the die outline and the gum height are sampled in 48
- * directions around the die axis. Returns null when no gum is found around the die.
+ * How a separately scanned die / abutment sits in the gum: its long axis (turned toward `up`, the teeth side),
+ * and in 48 directions around it the gum height just outside it and the die's outline at that height.
+ * Returns null when no gum is found around the die.
  */
-export function dieDitchCutter(die: IndexedMesh, scan: IndexedMesh, up: Vec3, p: DitchParams = DEFAULT_DITCH): IndexedMesh | null {
+export function dieProfile(die: IndexedMesh, scan: IndexedMesh, up: Vec3, widthMm = 1): DieProfile | null {
   const K = 48;
   const z = dieAxis(die, norm3(up));
   const a: Vec3 = Math.abs(z[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
@@ -105,11 +116,11 @@ export function dieDitchCutter(die: IndexedMesh, scan: IndexedMesh, up: Vec3, p:
     return { r: Math.hypot(x, y), k: ((Math.floor(((Math.atan2(y, x) + Math.PI) / (2 * Math.PI)) * K) % K) + K) % K, h: dot3(q, z) };
   };
   const dieR = new Float64Array(K);
-  const dieAt: { r: number; h: number }[][] = Array.from({ length: K }, () => []);
+  const at: { r: number; h: number }[][] = Array.from({ length: K }, () => []);
   for (let v = 0; v < nd; v++) {
     const t = polar([D[3 * v], D[3 * v + 1], D[3 * v + 2]]);
     dieR[t.k] = Math.max(dieR[t.k], t.r);
-    dieAt[t.k].push(t);
+    at[t.k].push(t);
   }
   const rAll = Math.max(...dieR);
   for (let k = 0; k < K; k++) if (!dieR[k]) dieR[k] = rAll;
@@ -118,7 +129,7 @@ export function dieDitchCutter(die: IndexedMesh, scan: IndexedMesh, up: Vec3, p:
   for (let v = 0; v < S.length / 3; v++) {
     const t = polar([S[3 * v], S[3 * v + 1], S[3 * v + 2]]);
     if (t.h < hMin || t.h > hMax) continue;
-    if (t.r > dieR[t.k] + 0.05 && t.r < dieR[t.k] + p.widthMm + 1) gumH[t.k].push(t.h);
+    if (t.r > dieR[t.k] + 0.05 && t.r < dieR[t.k] + widthMm + 1) gumH[t.k].push(t.h);
   }
   const g = new Float64Array(K).fill(NaN);
   for (let k = 0; k < K; k++) if (gumH[k].length) { const l = gumH[k].sort((x, y) => x - y); g[k] = l[Math.floor(0.9 * (l.length - 1))]; }
@@ -132,16 +143,30 @@ export function dieDitchCutter(die: IndexedMesh, scan: IndexedMesh, up: Vec3, p:
   const rIn = new Float64Array(K);
   for (let k = 0; k < K; k++) {
     let r = 0;
-    for (const t of dieAt[k]) if (Math.abs(t.h - g[k]) < 1) r = Math.max(r, t.r);
-    rIn[k] = Math.max(0.1, (r || dieR[k]) - 0.1);
+    for (const t of at[k]) if (Math.abs(t.h - g[k]) < 1) r = Math.max(r, t.r);
+    rIn[k] = r || dieR[k];
   }
   smoothRing(g); smoothRing(rIn);
-  const pos = new Float32Array(K * 4 * 3);
-  const put = (i: number, r: number, k: number, h: number) => {
+  const point = (r: number, k: number, h: number): Vec3 => {
     const th = ((k + 0.5) / K) * 2 * Math.PI - Math.PI;
     const x = cx + r * Math.cos(th), y = cy + r * Math.sin(th);
-    for (let j = 0; j < 3; j++) pos[3 * i + j] = x * U[j] + y * V[j] + h * z[j];
+    return [0, 1, 2].map((j) => x * U[j] + y * V[j] + h * z[j]) as Vec3;
   };
+  return { K, z, U, V, cx, cy, g, rIn, at, point };
+}
+
+/**
+ * Ditch around a separately scanned die / abutment: a closed ring-shaped cutter that, subtracted from the solid
+ * model (before hollowing), lowers the gum in a band widthMm wide around the die to depthMm below where the die
+ * meets the gum. Returns null when no gum is found around the die.
+ */
+export function dieDitchCutter(die: IndexedMesh, scan: IndexedMesh, up: Vec3, p: DitchParams = DEFAULT_DITCH): IndexedMesh | null {
+  const f = dieProfile(die, scan, up, p.widthMm);
+  if (!f) return null;
+  const { K, g } = f;
+  const rIn = f.rIn.map((r) => Math.max(0.1, r - 0.1));
+  const pos = new Float32Array(K * 4 * 3);
+  const put = (i: number, r: number, k: number, h: number) => pos.set(f.point(r, k, h), 3 * i);
   for (let k = 0; k < K; k++) {
     const bot = g[k] - p.depthMm, top = g[k] + 4, ro = rIn[k] + 0.1 + p.widthMm;
     put(4 * k, rIn[k], k, bot); put(4 * k + 1, ro, k, bot); put(4 * k + 2, rIn[k], k, top); put(4 * k + 3, ro, k, top);
@@ -155,9 +180,28 @@ export function dieDitchCutter(die: IndexedMesh, scan: IndexedMesh, up: Vec3, p:
     quad(i + 1, j + 1, j + 3, i + 3); // outer
     quad(i, i + 2, j + 2, j);         // inner
   }
-  const m = { positions: pos, indices: Uint32Array.from(idx) };
-  return signedVolume(m) < 0 ? flipWinding(m) : m;
+  return outward({ positions: pos, indices: Uint32Array.from(idx) });
 }
+
+/**
+ * A solid around a die axis: per direction k a bottom radius rb[k] at height hb and a top radius rt[k] at ht
+ * (heights along the die axis). Closed, outward-facing.
+ */
+export function axialPrism(f: DieProfile, rb: ArrayLike<number>, hb: number, rt: ArrayLike<number>, ht: number): IndexedMesh {
+  const K = f.K, pos = new Float32Array((2 * K + 2) * 3);
+  for (let k = 0; k < K; k++) { pos.set(f.point(rb[k], k, hb), 3 * k); pos.set(f.point(rt[k], k, ht), 3 * (K + k)); }
+  pos.set(f.point(0, 0, hb), 3 * 2 * K); pos.set(f.point(0, 0, ht), 3 * (2 * K + 1));
+  const idx: number[] = [], cb = 2 * K, ct = 2 * K + 1;
+  for (let k = 0; k < K; k++) {
+    const j = (k + 1) % K;
+    idx.push(cb, j, k);                      // bottom cap
+    idx.push(ct, K + k, K + j);              // top cap
+    idx.push(k, j, K + j, k, K + j, K + k);  // side
+  }
+  return outward({ positions: pos, indices: Uint32Array.from(idx) });
+}
+
+const outward = (m: IndexedMesh) => (signedVolume(m) < 0 ? flipWinding(m) : m);
 
 const dot3 = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross3 = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];

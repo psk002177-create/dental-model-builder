@@ -78,3 +78,19 @@ it('the gum around a die is ditched by default, previewed in the margin step, an
   await app.whenIdle();
   expect((backend.built.at(-1) as { ditchCutters?: unknown[] }).ditchCutters).toHaveLength(0);
 }, 240000);
+
+it('a die can be made removable: it is saved as its own piece', async () => {
+  const lower = synthArch({ arch: 'lower' });
+  const { app, backend, root } = await run([{ name: 'lower_model_with_abutment.stl', buffer: writeBinaryStl(combine(lower, dieOn(lower))) }]);
+  while (app.step < 2) await app.next();
+  await app.whenIdle();
+  const rm = root.querySelector<HTMLInputElement>('input[data-act="die-removable"]')!;
+  expect(rm.checked).toBe(false);
+  rm.click();
+  while (app.step < 5) await app.next();
+  await app.whenIdle();
+  expect((backend.built.at(-1) as unknown as { dies: { removable: boolean }[] }).dies[0].removable).toBe(true);
+  expect(app.state.error).toBeNull();
+  expect(app.state.result?.dies).toHaveLength(1);
+  expect(root.querySelectorAll('button[data-act="download-die"]')).toHaveLength(1);
+}, 240000);

@@ -1,9 +1,10 @@
 import { autoHeight, extrudeToBase } from './base';
 import { fitOcclusalFrame, fitSingleArchFrame } from './frame';
 import { DEFAULT_DITCH, ditchBelowMargin, type DitchParams } from './ditch';
+import { removableDie } from './sawdie';
 import { buildHinge, DEFAULT_HINGE, type HingeParams } from './hinge';
 import { DEFAULT_HOLLOW, hollowOpenBottom, ventCutter, type HollowParams } from './hollow';
-import { fromManifold, MeshInvalidError, toManifold, validateForPrint, type Manifold } from './manifold';
+import { fromManifold, lib, MeshInvalidError, toManifold, validateForPrint, type Manifold } from './manifold';
 import type { Arch, Frame, IndexedMesh, Vec3 } from './mesh';
 import { autoTrimLine, cutAlongTrim, type TrimLine } from './trim';
 
@@ -17,12 +18,15 @@ export interface BuildParams {
   margins?: { arch: Arch; pathVerts: Uint32Array }[];
   ditch?: DitchParams;
   /** separately scanned dies, already in place on their arch; merged into that model */
-  dies?: { arch: Arch; mesh: IndexedMesh }[];
+  dies?: { arch: Arch; mesh: IndexedMesh; removable?: boolean }[];
   /** closed cutters (ditch rings around dies) taken out of that arch's model before hollowing */
   ditchCutters?: { arch: Arch; mesh: IndexedMesh }[];
   /** null = no hinge (models are built on their own) */
   hinge: HingeParams | null;
 }
+
+/** The models per arch, and removable dies as their own pieces. */
+export type BuildResult = Partial<Record<Arch, IndexedMesh>> & { dies?: { arch: Arch; mesh: IndexedMesh }[] };
 
 export type Progress = (step: string, pct: number) => void;
 
@@ -42,7 +46,7 @@ export function defaultParams(upper: IndexedMesh | null, lower: IndexedMesh | nu
  * A manual height that does not reach 1mm below the deepest trim point is rejected.
  */
 export async function buildModels(upper: IndexedMesh | null, lower: IndexedMesh | null, p: BuildParams,
-  onProgress: Progress = () => {}): Promise<Partial<Record<Arch, IndexedMesh>>> {
+  onProgress: Progress = () => {}): Promise<BuildResult> {
   const src: Partial<Record<Arch, IndexedMesh>> = {};
   if (upper) src.upper = upper;
   if (lower) src.lower = lower;
@@ -71,7 +75,7 @@ export async function buildModels(upper: IndexedMesh | null, lower: IndexedMesh 
     onProgress('hinge', 45);
     hinge = buildHinge(solids.upper, solids.lower, p.frame, p.hinge);
   }
-  const out: Partial<Record<Arch, IndexedMesh>> = {};
+  const out: BuildResult = {};
   for (const arch of arches) {
     onProgress(`${arch}:hollow`, arch === 'upper' ? 55 : 75);
     let solid = toManifold(solids[arch]!);
@@ -84,6 +88,22 @@ export async function buildModels(upper: IndexedMesh | null, lower: IndexedMesh 
     }
     for (const d of p.dies ?? []) {
       if (d.arch !== arch) continue;
+      if (d.removable) {
+        const up: Vec3 = arch === 'lower' ? p.frame.z : [-p.frame.z[0], -p.frame.z[1], -p.frame.z[2]];
+        const parts = removableDie(d.mesh, src[arch]!, up, p.ditch ?? DEFAULT_DITCH);
+        if (parts) {
+          let piece: Manifold;
+          try { piece = toManifold(parts.top).add(toManifold(parts.post)); } catch { throw new Error(`${name(arch)} 지대치 파일이 닫혀 있지 않아 분리형 다이를 만들 수 없습니다`); }
+          final = final.add(toManifold(parts.sleeve).intersect(solid)).subtract(toManifold(parts.socket));
+          // boolean round-off can leave zero-volume slivers at the socket: drop them
+          const keep = final.decompose().filter((x) => x.volume() > 0.01);
+          final = keep.length === 1 ? keep[0] : lib().Manifold.union(keep);
+          const v = validateForPrint(piece);
+          if (!v.ok) throw new MeshInvalidError(`${name(arch)} 분리형 다이가 출력 가능한 상태가 아닙니다`, v.problems);
+          (out.dies ??= []).push({ arch, mesh: fromManifold(piece) });
+          continue;
+        }
+      }
       // keep only what is above the floor so the model still stands flat
       const fz = floorAt[arch]!, sg = arch === 'lower' ? 1 : -1;
       const n: Vec3 = [p.frame.z[0] * sg, p.frame.z[1] * sg, p.frame.z[2] * sg];

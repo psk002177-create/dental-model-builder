@@ -34,7 +34,9 @@ export const S = {
   margin: {
     title: '마진 디칭 (지대치·어버트먼트)',
     help: '마진 아래로 홈을 파서 마진이 드러나게 합니다. 분홍색이 파낼 자리입니다.',
-    dies: '지대치·어버트먼트 주변 자동 디칭',
+    dies: '지대치·어버트먼트',
+    ditchIt: '주변 디칭',
+    removable: '분리형 다이 (모델에서 빠지는 다이 + 소켓)',
     dieItem: (arch: string, n: number) => `${arch} 지대치 ${n}`,
     noGum: '주변 잇몸을 찾지 못함',
     drawn: '스캔에 직접 그린 마진 (모델과 붙어 있는 지대치)',
@@ -71,6 +73,7 @@ export const S = {
     building: '모델 만드는 중…',
     format: '파일 형식',
     download: (arch: string) => `${arch} 저장`,
+    dieName: (arch: string, n: number) => `${arch}_다이${n}`,
     failed: '모델에 문제가 있어 저장할 수 없습니다. 빨간 점 위치를 확인하세요.',
     done: '완성! 파일을 저장해 CHITUBOX에서 여세요.',
   },

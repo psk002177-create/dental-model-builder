@@ -4,6 +4,7 @@ import type { TrimLine } from '../geom/trim';
 import { DEFAULT_HOLLOW, type HollowParams } from '../geom/hollow';
 import { DEFAULT_DITCH, type DitchParams } from '../geom/ditch';
 import { DEFAULT_HINGE, type HingeParams } from '../geom/hinge';
+import type { BuildResult } from '../geom/pipeline';
 
 export interface LoadedFile {
   name: string; mesh: IndexedMesh; role: Role | null; holesFilled?: number;
@@ -13,6 +14,8 @@ export interface LoadedFile {
   attach?: Arch | null;
   /** die: ditch the gum around it (default on) */
   ditch?: boolean;
+  /** die: printed as its own piece that lifts out of a socket in the model */
+  removable?: boolean;
 }
 export interface MarginState { arch: Arch; points: Vec3[]; line: TrimLine | null }
 export interface TrimState { mode: 'auto' | 'manual'; inset: number; line: TrimLine | null; points: Vec3[] }
@@ -44,7 +47,7 @@ export interface AppState {
   hollow: HollowParams;
   hinge: HingeParams;
   format: 'stl' | 'ply' | 'obj';
-  result: Partial<Record<Arch, IndexedMesh>> | null;
+  result: BuildResult | null;
   error: { message: string; problems: Vec3[] } | null;
   status: string;
 }

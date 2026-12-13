@@ -634,7 +634,13 @@ const margin: Step = {
         const box = el('input', { type: 'checkbox', 'data-act': 'die-ditch', 'data-i': String(s.files.indexOf(d.f)) }) as HTMLInputElement;
         box.checked = d.f.ditch !== false;
         box.onchange = () => { d.f.ditch = box.checked; invalidate(c); schedulePreview(c); };
-        out.append(el('label', { class: 'check' }, box, el('span', {}, S.margin.dieItem(S.arch[d.arch], count[d.arch]))));
+        const rm = el('input', { type: 'checkbox', 'data-act': 'die-removable', 'data-i': String(s.files.indexOf(d.f)) }) as HTMLInputElement;
+        rm.checked = !!d.f.removable;
+        rm.onchange = () => { d.f.removable = rm.checked; invalidate(c); };
+        out.append(el('div', { class: 'die-row' },
+          el('b', {}, S.margin.dieItem(S.arch[d.arch], count[d.arch])),
+          el('label', { class: 'check' }, box, el('span', {}, S.margin.ditchIt)),
+          el('label', { class: 'check' }, rm, el('span', {}, S.margin.removable))));
       }
     }
     out.append(el('p', { class: 'hint' }, S.margin.drawn));
@@ -823,6 +829,9 @@ function showResultOrScans(c: Ctx) {
   c.viewport.setMesh('upper', r.upper ?? null, COLOR.upper, 1, true);
   c.viewport.setMesh('lower', r.lower ?? null, COLOR.lower, 1, true);
   c.viewport.setMesh('bite', null);
+  // removable dies are shown as the pieces that will be printed, in place of the scanned die
+  const rd = diesNow(c.state).filter((d) => d.f.removable);
+  (r.dies ?? []).forEach((p, k) => { if (rd[k]) c.viewport.setMesh(`die-${c.state.files.indexOf(rd[k].f)}`, p.mesh, COLOR.die[p.arch], 1, true); });
 }
 
 async function build(c: Ctx) {
@@ -836,7 +845,7 @@ async function build(c: Ctx) {
     height: { upper: s.height.upper.auto ? 'auto' as const : s.height.upper.value, lower: s.height.lower.auto ? 'auto' as const : s.height.lower.value },
     margins: s.margins.filter((m) => m.line).map((m) => ({ arch: m.arch, pathVerts: m.line!.pathVerts })),
     ditch: s.ditch,
-    dies: diesNow(s).map((d) => ({ arch: d.arch, mesh: d.mesh })),
+    dies: diesNow(s).map((d) => ({ arch: d.arch, mesh: d.mesh, removable: !!d.f.removable })),
     ditchCutters: (await dieCutters(c)).flatMap((d) => (d.mesh ? [{ arch: d.arch, mesh: d.mesh }] : [])),
     hollow: s.hollow, hinge: null, // the user does not use the printed hinge (2026-12-12)
   };
@@ -846,7 +855,7 @@ async function build(c: Ctx) {
       // separate planes: each arch is built on its own
       const up = await c.backend.call('buildModels', upperMesh(s), null, { ...params, frame: fu });
       const low = await c.backend.call('buildModels', null, lowerMesh(s), { ...params, frame: fl });
-      s.result = { ...up, ...low };
+      s.result = { ...up, ...low, dies: [...(up.dies ?? []), ...(low.dies ?? [])] };
     } else s.result = await c.backend.call('buildModels', upperMesh(s), lowerMesh(s), params);
     c.setStatus(S.export.done);
   } catch (e) {
@@ -881,24 +890,34 @@ const exportStep: Step = {
     for (const a of presentArches(s)) {
       const b = el('button', { 'data-act': 'download', class: 'primary' }, S.export.download(S.arch[a]));
       b.disabled = !s.result;
-      b.onclick = () => c.run(async () => {
-        const m = s.result![a]!;
-        const buf = s.format === 'stl' ? await c.backend.call('writeBinaryStl', m)
-          : s.format === 'ply' ? await c.backend.call('writePly', m) : await c.backend.call('writeObj', m);
-        const url = URL.createObjectURL(new Blob([buf]));
-        const link = el('a', { href: url, download: `${S.arch[a]}_model.${s.format}` });
-        document.body.append(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      });
+      b.onclick = () => c.run(() => save(c, s.result![a]!, `${S.arch[a]}_model`));
       out.append(b);
     }
+    const n: Record<string, number> = {};
+    (s.result?.dies ?? []).forEach((p) => {
+      n[p.arch] = (n[p.arch] ?? 0) + 1;
+      const label = S.export.dieName(S.arch[p.arch], n[p.arch]);
+      const b = el('button', { 'data-act': 'download-die', class: 'primary' }, S.export.download(label));
+      b.onclick = () => c.run(() => save(c, p.mesh, label));
+      out.append(b);
+    });
     if (!s.result && s.error) out.append(el('p', { class: 'error' }, S.export.failed));
     return out;
   },
   canNext: () => false,
 };
+
+async function save(c: Ctx, m: IndexedMesh, base: string) {
+  const s = c.state;
+  const buf = s.format === 'stl' ? await c.backend.call('writeBinaryStl', m)
+    : s.format === 'ply' ? await c.backend.call('writePly', m) : await c.backend.call('writeObj', m);
+  const url = URL.createObjectURL(new Blob([buf]));
+  const link = el('a', { href: url, download: `${base}.${s.format}` });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export const STEPS: Step[] = [load, occlusion, margin, base, hollow, exportStep];
 

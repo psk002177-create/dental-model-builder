@@ -38,3 +38,4 @@ input[type=file] { display: none; }
 .layers label { display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .layers input[type=range] { width: 100%; }
 .check { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+.die-row { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; border-bottom: 1px solid #e5e7eb; }
