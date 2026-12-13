@@ -44,25 +44,56 @@ const COLOR = { die: { upper: 0xcdb79a, lower: 0x9fb3d1 }, margin: 0xd61f69, loo
 
 const shownLoose = new Set<string>();
 
-function showScans(c: Ctx, opts: { bite?: boolean } = {}) {
+/** Ids shown in the view and the arch group each belongs to (a die goes with its arch). */
+function viewGroups(s: AppState): Map<string, IndexedMesh[]> {
+  const g = new Map<string, IndexedMesh[]>();
+  const add = (k: string, m: IndexedMesh | null) => { if (m) g.set(k, [...(g.get(k) ?? []), m]); };
+  add('upper', upperMesh(s)); add('lower', lowerMesh(s)); add('bite', biteMesh(s));
+  s.files.forEach((f, i) => {
+    if (!f.role) add(`file-${i}`, f.mesh);
+    else if (f.role === 'die') { const a = dieArch(f); add(a && g.has(a) ? a : `die-${i}`, a ? dieNow(s, f, a) : f.mesh); }
+  });
+  return g;
+}
+
+/** Load step: lay the scans side by side along x (10mm apart) so files that share one coordinate system don't sit on top of each other. */
+function sideBySide(s: AppState): Record<string, Vec3> {
+  const out: Record<string, Vec3> = {};
+  let cursor: number | null = null;
+  for (const [k, ms] of viewGroups(s)) {
+    let lo = Infinity, hi = -Infinity;
+    for (const m of ms) for (let i = 0; i < m.positions.length; i += 3) { lo = Math.min(lo, m.positions[i]); hi = Math.max(hi, m.positions[i]); }
+    if (cursor === null) cursor = lo;
+    out[k] = [cursor - lo, 0, 0];
+    cursor += hi - lo + 10;
+  }
+  return out;
+}
+
+function showScans(c: Ctx, opts: { bite?: boolean; spread?: boolean } = {}) {
   const s = c.state;
+  if (opts.spread) s.layout ??= sideBySide(s);
+  const shift = (key: string, m: IndexedMesh | null) => {
+    const d = opts.spread ? s.layout?.[key] : undefined;
+    return m && d && d[0] ? translate(m, d) : m;
+  };
   // files without a role yet are still shown (grey) so nothing loaded is ever invisible
   for (const id of shownLoose) c.viewport.setMesh(id, null);
   shownLoose.clear();
   s.files.forEach((f, i) => {
     if (f.role) return;
     const id = `file-${i}`;
-    c.viewport.setMesh(id, f.mesh, COLOR.loose);
+    c.viewport.setMesh(id, shift(id, f.mesh), COLOR.loose);
     shownLoose.add(id);
   });
-  c.viewport.setMesh('upper', upperMesh(s), COLOR.upper);
-  c.viewport.setMesh('lower', lowerMesh(s), COLOR.lower);
-  c.viewport.setMesh('bite', opts.bite ? biteMesh(s) : null, COLOR.bite, 0.6);
+  c.viewport.setMesh('upper', shift('upper', upperMesh(s)), COLOR.upper);
+  c.viewport.setMesh('lower', shift('lower', lowerMesh(s)), COLOR.lower);
+  c.viewport.setMesh('bite', opts.bite ? shift('bite', biteMesh(s)) : null, COLOR.bite, 0.6);
   s.files.forEach((f, i) => {
     if (f.role !== 'die') return;
     const a = dieArch(f);
     const id = `die-${i}`;
-    c.viewport.setMesh(id, a ? dieNow(s, f, a) : f.mesh, a ? COLOR.die[a] : COLOR.loose);
+    c.viewport.setMesh(id, shift(a && s.layout?.[a] ? a : id, a ? dieNow(s, f, a) : f.mesh), a ? COLOR.die[a] : COLOR.loose);
     shownLoose.add(id);
   });
 }
@@ -128,7 +159,7 @@ function enableMove(c: Ctx, step: 'load' | 'occlusion') {
         }
       });
     }
-    showScans(c, { bite: true });
+    showScans(c, { bite: true, spread: true });
     c.refresh();
   });
 }
@@ -175,9 +206,10 @@ const load: Step = {
         const r = sel.value === 'none' ? null : (sel.value as Role);
         if (r && r !== 'die') c.state.files.forEach((g) => { if (g.role === r) g.role = null; });
         f.role = r;
+        c.state.layout = null;
         resetDerived(c);
-        void c.run(async () => { await attachDies(c); showScans(c, { bite: true }); });
-        showScans(c, { bite: true });
+        void c.run(async () => { await attachDies(c); showScans(c, { bite: true, spread: true }); });
+        showScans(c, { bite: true, spread: true });
         enableMove(c, 'load');
         c.viewport.fit();
         c.refresh();
@@ -185,8 +217,9 @@ const load: Step = {
       const rm = el('button', { 'data-act': 'remove', 'data-i': String(i), title: S.load.remove }, '✕');
       rm.onclick = () => {
         c.state.files.splice(i, 1);
+        c.state.layout = null;
         resetDerived(c);
-        showScans(c, { bite: true });
+        showScans(c, { bite: true, spread: true });
         enableMove(c, 'load');
         if (c.state.files.length) c.viewport.fit();
         c.refresh();
@@ -227,13 +260,14 @@ const load: Step = {
       dies.forEach((d, k) => c.state.files.push({ name: S.load.dieOf(f.name, k + 1), mesh: d, role: 'die', parent: entry }));
     }
     await attachDies(c);
+    c.state.layout = null;
     resetDerived(c);
     c.setStatus('');
-    showScans(c, { bite: true });
+    showScans(c, { bite: true, spread: true });
     enableMove(c, 'load');
     c.viewport.fit();
   },
-  enter: async (c) => { clearOverlays(c); showScans(c, { bite: true }); enableMove(c, 'load'); },
+  enter: async (c) => { clearOverlays(c); showScans(c, { bite: true, spread: true }); enableMove(c, 'load'); },
   leave: (c) => c.viewport.setMovable(null, null),
 };
 
@@ -249,6 +283,7 @@ const occlusion: Step = {
   async enter(c) {
     const s = c.state;
     clearOverlays(c);
+    if (bothArches(s) && s.occlusionMode === 'skip') { setApart(c); return; }
     showScans(c, { bite: !!biteMesh(s) });
     if (!bothArches(s)) return;
     enableMove(c, 'occlusion');
@@ -278,6 +313,20 @@ const occlusion: Step = {
     const s = c.state;
     const out = el('div', {});
     if (!bothArches(s)) return el('div', {}, el('p', {}, S.occlusion.single));
+    // occlusion is optional: without it each arch is made on its own
+    const mode = (m: 'align' | 'skip', act: string, label: string) => {
+      const b = el('button', { 'data-act': act, class: s.occlusionMode === m ? 'primary' : '' }, label);
+      b.onclick = () => {
+        if (s.occlusionMode === m) return;
+        s.occlusionMode = m;
+        s.aligned = { lower: null, bite: null };
+        void c.run(async () => { occlusion.leave!(c); await occlusion.enter!(c); c.viewport.fit(); });
+        c.refresh();
+      };
+      return b;
+    };
+    out.append(el('div', { class: 'row' }, mode('align', 'do-occlusion', S.occlusion.doIt), mode('skip', 'skip-occlusion', S.occlusion.skip)));
+    if (s.occlusionMode === 'skip') { out.append(el('p', {}, S.occlusion.skipped)); return out; }
     if (!s.occlusion) return out;
     out.append(el('p', { class: 'hint' }, S.occlusion.moveHelp));
     if (s.occlusion.inOcclusion) {
@@ -309,8 +358,27 @@ const occlusion: Step = {
     out.append(el('label', { class: 'field' }, clip, el('span', {}, S.occlusion.section)));
     return out;
   },
-  canNext: (c) => !bothArches(c.state) || (!!c.state.occlusion && (c.state.occlusion.inOcclusion || !!c.state.alignMsg)),
+  canNext: (c) => !bothArches(c.state) || c.state.occlusionMode === 'skip' || (!!c.state.occlusion && (c.state.occlusion.inOcclusion || !!c.state.alignMsg)),
 };
+
+/** No occlusion: move the lower 10mm to the side of the upper (along x) so each is worked on and made on its own. */
+function setApart(c: Ctx) {
+  const s = c.state;
+  const up = upperMesh(s)!, low = byRoleRaw(s, 'lower')!;
+  let uHi = -Infinity, lLo = Infinity;
+  for (let i = 0; i < up.positions.length; i += 3) uHi = Math.max(uHi, up.positions[i]);
+  for (let i = 0; i < low.positions.length; i += 3) lLo = Math.min(lLo, low.positions[i]);
+  const lower = translate(low, [uHi + 10 - lLo, 0, 0]);
+  if (!s.aligned.lower || s.aligned.bite) {
+    s.aligned = { lower, bite: null };
+    invalidate(c);
+    for (const a of ['upper', 'lower'] as const) { s.trim[a].line = null; s.trim[a].points = []; }
+    s.margins = []; s.marginEdit = null;
+    s.frameBase = null;
+  }
+  s.occlusion = null; s.picks = []; s.alignMsg = '';
+  showScans(c);
+}
 
 async function align(c: Ctx) {
   const s = c.state;
@@ -338,9 +406,9 @@ async function align(c: Ctx) {
 }
 
 // ---------- 3 베이스 ----------
-async function frameOf(c: Ctx): Promise<Frame> {
-  const s = c.state;
-  return s.tilt.roll || s.tilt.pitch ? c.backend.call('tiltFrame', s.frameBase!, s.tilt.roll, s.tilt.pitch) : s.frameBase!;
+async function frameOf(c: Ctx, a: Arch): Promise<Frame> {
+  const s = c.state, f = s.frameBase![a];
+  return s.tilt.roll || s.tilt.pitch ? c.backend.call('tiltFrame', f, s.tilt.roll, s.tilt.pitch) : f;
 }
 
 function archMesh(s: AppState, a: Arch) { return a === 'upper' ? upperMesh(s)! : lowerMesh(s)!; }
@@ -395,7 +463,7 @@ async function updateHeight(c: Ctx, a: Arch) {
   invalidate(c);
   const s = c.state, t = s.trim[a];
   if (!s.height[a].auto || !t.line) return;
-  const f = await frameOf(c);
+  const f = await frameOf(c, a);
   const cut = await c.backend.call('cutAlongTrim', archMesh(s, a), t.line, f, a);
   s.height[a].value = await c.backend.call('autoHeight', cut, f, a, {});
 }
@@ -592,8 +660,15 @@ const base: Step = {
     };
     // computed after the mouse is wired up, so drawing by hand works even if the automatic line cannot be made
     c.setStatus(S.base.computing);
-    s.frameBase = bothArches(s) ? await c.backend.call('fitOcclusalFrame', upperMesh(s)!, lowerMesh(s)!)
-      : upperMesh(s) ? await c.backend.call('fitSingleArchFrame', upperMesh(s)!, 'upper') : await c.backend.call('fitSingleArchFrame', lowerMesh(s)!, 'lower');
+    if (bothArches(s) && s.occlusionMode === 'align') {
+      const f = await c.backend.call('fitOcclusalFrame', upperMesh(s)!, lowerMesh(s)!);
+      s.frameBase = { upper: f, lower: f };
+    } else {
+      // each arch on its own (only one, or occlusion skipped): each gets its own plane
+      const fr: Partial<Record<Arch, Frame>> = {};
+      for (const a of presentArches(s)) fr[a] = await c.backend.call('fitSingleArchFrame', archMesh(s, a), a);
+      s.frameBase = { upper: (fr.upper ?? fr.lower)!, lower: (fr.lower ?? fr.upper)! };
+    }
     const noAuto: Arch[] = [];
     for (const a of presentArches(s)) {
       if (s.trim[a].line && s.trim[a].mode !== 'auto') continue;
@@ -679,9 +754,8 @@ async function build(c: Ctx) {
   s.error = null;
   c.viewport.setPoints('problems', [], 0);
   c.setStatus(S.export.building);
-  const frame = await frameOf(c);
   const params = {
-    frame,
+    frame: await frameOf(c, presentArches(s)[0]),
     trim: Object.fromEntries(presentArches(s).map((a) => [a, s.trim[a].line!])),
     height: { upper: s.height.upper.auto ? 'auto' as const : s.height.upper.value, lower: s.height.lower.auto ? 'auto' as const : s.height.lower.value },
     margins: s.margins.filter((m) => m.line).map((m) => ({ arch: m.arch, pathVerts: m.line!.pathVerts })),
@@ -693,7 +767,13 @@ async function build(c: Ctx) {
     hollow: s.hollow, hinge: null, // the user does not use the printed hinge (2026-12-12)
   };
   try {
-    s.result = await c.backend.call('buildModels', upperMesh(s), lowerMesh(s), params);
+    const fu = await frameOf(c, 'upper'), fl = await frameOf(c, 'lower');
+    if (bothArches(s) && fu !== fl && s.occlusionMode === 'skip') {
+      // separate planes: each arch is built on its own
+      const up = await c.backend.call('buildModels', upperMesh(s), null, { ...params, frame: fu });
+      const low = await c.backend.call('buildModels', null, lowerMesh(s), { ...params, frame: fl });
+      s.result = { ...up, ...low };
+    } else s.result = await c.backend.call('buildModels', upperMesh(s), lowerMesh(s), params);
     c.setStatus(S.export.done);
   } catch (e) {
     s.result = null;

@@ -24,7 +24,12 @@ export interface AppState {
   /** points picked for alignment, in pick-sequence order */
   picks: Vec3[];
   alignMsg: string;
-  frameBase: Frame | null;
+  /** occlusal frame per arch (the same one for both when the arches are used in occlusion) */
+  frameBase: Record<Arch, Frame> | null;
+  /** align = bring the arches into occlusion; skip = each arch is made on its own, set apart from the other */
+  occlusionMode: 'align' | 'skip';
+  /** load step: view-only offsets that lay the loaded scans side by side (id → shift); null = lay out again */
+  layout: Record<string, Vec3> | null;
   tilt: { roll: number; pitch: number };
   trim: Record<Arch, TrimState>;
   height: Record<Arch, HeightState>;
@@ -46,7 +51,7 @@ export function initialState(): AppState {
   const trim = (): TrimState => ({ mode: 'auto', inset: 1, line: null, points: [] });
   return {
     files: [], aligned: { lower: null, bite: null }, occlusion: null, picks: [], alignMsg: '',
-    frameBase: null, tilt: { roll: 0, pitch: 0 },
+    frameBase: null, occlusionMode: 'align', layout: null, tilt: { roll: 0, pitch: 0 },
     trim: { upper: trim(), lower: trim() },
     height: { upper: { auto: true, value: 20 }, lower: { auto: true, value: 20 } },
     display: {}, margins: [], marginEdit: null, ditch: { ...DEFAULT_DITCH },
