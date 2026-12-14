@@ -1,6 +1,12 @@
 export const S = {
   appTitle: '모델 빌더',
   steps: ['불러오기', '교합', '마진', '베이스', '내보내기'],
+  session: {
+    title: '이전 작업이 남아 있어요',
+    what: (files: string[], when: string, step: string) => `${files.slice(0, 3).join(', ')}${files.length > 3 ? ` 외 ${files.length - 3}개` : ''} · ${step} 단계 · ${when} 저장`,
+    resume: '이어하기',
+    discard: '새로 시작',
+  },
   prev: '이전',
   next: '다음',
   load: {

@@ -40,3 +40,4 @@ input[type=file] { display: none; }
 .check { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
 .die-row { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; border-bottom: 1px solid #e5e7eb; }
 input[data-field=label] { width: 100%; box-sizing: border-box; padding: 6px; font-size: 14px; }
+.resume { background: #eef4ff; border: 1px solid #c7d7fe; border-radius: 8px; padding: 10px; margin-bottom: 12px; } .resume p { margin: 4px 0 8px; font-size: 13px; }
