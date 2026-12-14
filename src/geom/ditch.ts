@@ -87,9 +87,11 @@ export function ditchBelowMargin(m: IndexedMesh, loop: Uint32Array, p: DitchPara
 
 export interface DieProfile {
   K: number; z: Vec3; U: Vec3; V: Vec3; cx: number; cy: number;
-  /** gum height around the die per direction (along z) */
+  /** where the ditch starts per direction (along z): the abutment's margin when the gum hides it, else the gum line */
   g: Float64Array;
-  /** die outline radius at gum height per direction */
+  /** gum height around the die per direction */
+  gum: Float64Array;
+  /** die outline radius at g per direction */
   rIn: Float64Array;
   /** die vertices per direction: radius and height */
   at: { r: number; h: number }[][];
@@ -143,20 +145,36 @@ export function dieProfile(die: IndexedMesh, scan: IndexedMesh, up: Vec3, widthM
     const r1 = g[(k + i) % K], r2 = g[(k - i + K) % K];
     g[k] = Number.isNaN(r1) ? r2 : Number.isNaN(r2) ? r1 : (r1 + r2) / 2;
   }
-  // die outline at gum height (falls back to its widest)
+  smoothRing(g);
+  const gum = Float64Array.from(g);
+  // An abutment's margin is its widest edge, with a narrower core above it. When the gum hides that edge
+  // (sits above it), the ditch starts at the margin instead of the gum line.
+  const found = new Uint8Array(K);
+  for (let k = 0; k < K; k++) {
+    let best: { r: number; h: number } | null = null;
+    for (const t of at[k]) if (t.h > gum[k] - 4 && t.h < gum[k] + 0.5 && (!best || t.r > best.r + 1e-3 || (t.r > best.r - 1e-3 && t.h > best.h))) best = t;
+    if (!best) continue;
+    let above = 0;
+    for (const t of at[k]) if (t.h > best.h + 0.8 && t.h < best.h + 1.5) above = Math.max(above, t.r);
+    if (above && best.r - above >= 0.2 && best.h < gum[k]) { g[k] = best.h; found[k] = 1; }
+  }
+  // only trust it when most directions agree; otherwise keep the gum line all round
+  if (found.reduce((a, x) => a + x, 0) < K / 2) g.set(gum);
+  else smoothRing(g);
+  // die outline at that height (falls back to its widest)
   const rIn = new Float64Array(K);
   for (let k = 0; k < K; k++) {
     let r = 0;
-    for (const t of at[k]) if (Math.abs(t.h - g[k]) < 1) r = Math.max(r, t.r);
+    for (const t of at[k]) if (Math.abs(t.h - g[k]) < 0.5) r = Math.max(r, t.r);
     rIn[k] = r || dieR[k];
   }
-  smoothRing(g); smoothRing(rIn);
+  smoothRing(rIn);
   const point = (r: number, k: number, h: number): Vec3 => {
     const th = ((k + 0.5) / K) * 2 * Math.PI - Math.PI;
     const x = cx + r * Math.cos(th), y = cy + r * Math.sin(th);
     return [0, 1, 2].map((j) => x * U[j] + y * V[j] + h * z[j]) as Vec3;
   };
-  return { K, z, U, V, cx, cy, g, rIn, at, point };
+  return { K, z, U, V, cx, cy, g, gum, rIn, at, point };
 }
 
 /**
@@ -169,7 +187,7 @@ export function dieDitchCutter(die: IndexedMesh, scan: IndexedMesh, up: Vec3, p:
   if (!f) return null;
   const { K, g } = f;
   const bot = Array.from(g, (x) => x - (p.marginDepthMm ?? 0) - p.depthMm);
-  const top = Array.from(g, (x) => (forView ? x + 0.2 : x + 4));
+  const top = Array.from(g, (x, k) => (forView ? Math.max(x, f.gum[k]) + 0.2 : Math.max(x, f.gum[k]) + 4));
   const ro = Array.from(f.rIn, (r) => r + p.widthMm);
   // When the die reaches below the groove floor it is put back whole afterwards, so cut everything inside the
   // groove's outer edge: model material hugging the die under its margin (a lip) would otherwise hide the margin.

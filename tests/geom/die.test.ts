@@ -118,3 +118,21 @@ it('ditching takes away the model under a die shoulder too, so no lip of model h
   expect(validateForPrint(toManifold(ditched)).ok).toBe(true);
   expect(left(ditched)).toBeLessThan(1e-4);
 }, 180000);
+
+it('the ditch follows the abutment margin (its widest edge) when the gum sits above it', async () => {
+  const lower = synthArch({ arch: 'lower' });
+  const { c } = roundDieOn(lower);
+  const M = lib().Manifold;
+  // implant abutment: thin post, flaring out to a wide margin at c-3.5, narrower core above
+  const die = fromManifold(M.union([
+    M.cylinder(12, 1.2, 1.2, 48, false).translate([c[0], c[1], c[2] - 17]),
+    M.cylinder(1.5, 1.2, 2.6, 48, false).translate([c[0], c[1], c[2] - 5]),
+    M.cylinder(6.5, 2.0, 2.0, 48, false).translate([c[0], c[1], c[2] - 3.5]),
+  ]).refineToLength(0.3)); // dense, like a real scan
+  const p = defaultParams(null, lower);
+  const zMin = (m: IndexedMesh) => { let lo = Infinity; for (let i = 2; i < m.positions.length; i += 3) lo = Math.min(lo, m.positions[i]); return lo; };
+  const cut = dieDitchCutter(die, lower, p.frame.z, { widthMm: 1, depthMm: 1 })!;
+  // groove floor 1mm below the margin, not 1mm below the gum (the gum is well above it)
+  expect(zMin(cut)).toBeLessThan(c[2] - 4.2);
+  expect(zMin(cut)).toBeGreaterThan(c[2] - 4.8);
+});
