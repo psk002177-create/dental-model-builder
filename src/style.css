@@ -41,3 +41,8 @@ input[type=file] { display: none; }
 .die-row { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; border-bottom: 1px solid #e5e7eb; }
 input[data-field=label] { width: 100%; box-sizing: border-box; padding: 6px; font-size: 14px; }
 .resume { background: #eef4ff; border: 1px solid #c7d7fe; border-radius: 8px; padding: 10px; margin-bottom: 12px; } .resume p { margin: 4px 0 8px; font-size: 13px; }
+
+.lasso { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+.lasso polygon { fill: rgba(214,31,105,0.12); stroke: #d61f69; stroke-width: 2px; vector-effect: non-scaling-stroke; stroke-dasharray: 6 4; }
+.cut-box { border: 1px solid #f3c2d6; background: #fff5f9; border-radius: 8px; padding: 8px; margin: 6px 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cut-box p { width: 100%; margin: 0 0 4px; font-size: 13px; }

@@ -185,6 +185,32 @@ export class Viewport implements ViewportLike {
     this.controls.update();
   }
 
+  viewProj(): number[] {
+    this.camera.updateMatrixWorld();
+    return Array.from(new Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse).elements);
+  }
+
+  toScreen(ev: PointerEvent | MouseEvent): [number, number] {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return [((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1];
+  }
+
+  private lasso: SVGSVGElement | null = null;
+  setLasso(pts: [number, number][] | null) {
+    if (!this.lasso) {
+      const ns = 'http://www.w3.org/2000/svg';
+      this.lasso = document.createElementNS(ns, 'svg');
+      this.lasso.setAttribute('viewBox', '-1 -1 2 2');
+      this.lasso.setAttribute('preserveAspectRatio', 'none');
+      this.lasso.setAttribute('class', 'lasso');
+      this.lasso.append(document.createElementNS(ns, 'polygon'));
+      this.host.append(this.lasso);
+    }
+    const poly = this.lasso.firstChild as SVGPolygonElement;
+    this.lasso.style.display = pts && pts.length > 1 ? '' : 'none';
+    poly.setAttribute('points', (pts ?? []).map(([x, y]) => `${x},${-y}`).join(' '));
+  }
+
   screenDistance(ev: PointerEvent | MouseEvent, p: Vec3) {
     const r = this.renderer.domElement.getBoundingClientRect();
     const v = new Vector3(...p).project(this.camera);
@@ -226,7 +252,7 @@ export class Viewport implements ViewportLike {
       }
     });
     c.addEventListener('pointermove', (ev) => {
-      if (dragging) { this.interaction?.move?.(this.pick(ev)); return; }
+      if (dragging) { this.interaction?.move?.(this.pick(ev), ev); return; }
       if (move) {
         const p = this.rayFrom(ev).intersectPlane(move.plane, new Vector3());
         if (p) move.mesh.position.copy(p.sub(move.start));

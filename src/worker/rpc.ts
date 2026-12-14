@@ -1,5 +1,6 @@
 import { readMesh, writeBinaryStl, writeObj, writePly } from '../geom/io';
 import { cleanMesh, fillHoles, splitComponents } from '../geom/mesh';
+import { cutMesh } from '../geom/cut';
 import { attachArch, looksLikeDie } from '../geom/die';
 import { guessRole } from '../geom/roles';
 import { alignWithBite, icp, kabsch, occlusionStatus } from '../geom/register';
@@ -13,7 +14,7 @@ import { layoutPlate, printPose } from '../geom/layout';
 
 /** Functions the UI may call in the worker. */
 export const API = {
-  readMesh, cleanMesh, fillHoles, splitComponents, looksLikeDie, attachArch, guessRole, occlusionStatus, kabsch, icp, alignWithBite, fitOcclusalFrame, fitSingleArchFrame, tiltFrame,
+  readMesh, cleanMesh, fillHoles, cutMesh, splitComponents, looksLikeDie, attachArch, guessRole, occlusionStatus, kabsch, icp, alignWithBite, fitOcclusalFrame, fitSingleArchFrame, tiltFrame,
   autoTrimLine, pathFromControlPoints, cutAlongTrim, autoHeight, extrudeToBase,
   dieDitchCutter, ditchBelowMargin, printPose, layoutPlate,
   defaultParams, buildModels, writeBinaryStl, writePly, writeObj,

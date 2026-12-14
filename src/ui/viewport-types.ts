@@ -4,7 +4,7 @@ export interface Hit { id: string; point: Vec3 }
 export interface Interaction {
   /** return true to start a drag (camera stays still) */
   down?(hit: Hit | null, ev: PointerEvent): boolean;
-  move?(hit: Hit | null): void;
+  move?(hit: Hit | null, ev?: PointerEvent): void;
   up?(): void;
   click?(hit: Hit): void;
   context?(hit: Hit | null, ev: MouseEvent): void;
@@ -28,6 +28,12 @@ export interface ViewportLike {
   setMovable(ids: string[] | null, onMoved: ((id: string, delta: Vec3) => void) | null): void;
   /** show/hide a mesh and fade it (0 = solid, 1 = gone); kept for that id across setMesh */
   setDisplay(id: string, d: { on: boolean; fade: number }): void;
+  /** camera view-projection matrix (column-major, 16 numbers) */
+  viewProj?(): number[];
+  /** a pointer event in screen coordinates (-1..1, y up) */
+  toScreen?(ev: PointerEvent | MouseEvent): [number, number];
+  /** a drawn outline over the view, in screen coordinates; null hides it */
+  setLasso?(pts: [number, number][] | null): void;
 }
 
 export class NullViewport implements ViewportLike {

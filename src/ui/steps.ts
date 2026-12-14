@@ -186,6 +186,82 @@ function numberField(label: string, value: number, step: number, min: number, ma
   return el('label', { class: 'field' }, el('span', {}, label), range, num);
 }
 
+// ---------- 자르기 (load step) ----------
+/** The scan being cut: the outline drawn on screen and the camera it was drawn with. */
+let cutting: { f: LoadedFile; pts: [number, number][]; drawing: boolean; view: number[] | null } | null = null;
+const cutUndo = new WeakMap<LoadedFile, IndexedMesh[]>();
+
+function startCut(c: Ctx, f: LoadedFile) {
+  stopCut(c);
+  cutting = { f, pts: [], drawing: false, view: null };
+  c.viewport.setMovable(null, null);
+  c.viewport.interaction = {
+    down: (_hit, ev) => {
+      if (!cutting || !c.viewport.toScreen) return false;
+      cutting.pts = [c.viewport.toScreen(ev)];
+      cutting.drawing = true;
+      c.viewport.setLasso?.(cutting.pts);
+      return true;
+    },
+    move: (_hit, ev) => {
+      if (!cutting?.drawing || !ev || !c.viewport.toScreen) return;
+      const p = c.viewport.toScreen(ev), q = cutting.pts[cutting.pts.length - 1];
+      if (Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.004) { cutting.pts.push(p); c.viewport.setLasso?.(cutting.pts); }
+    },
+    up: () => {
+      if (!cutting) return;
+      cutting.drawing = false;
+      cutting.view = c.viewport.viewProj?.() ?? null;
+      if (cutting.pts.length < 3) { cutting.pts = []; c.viewport.setLasso?.(null); }
+      c.refresh();
+    },
+  };
+}
+
+function stopCut(c: Ctx) {
+  if (!cutting) return;
+  cutting = null;
+  c.viewport.interaction = null;
+  c.viewport.setLasso?.(null);
+  enableMove(c, 'load');
+}
+
+function cutBox(c: Ctx): HTMLElement {
+  const box = el('div', { class: 'cut-box' }, el('p', {}, S.load.cutHelp));
+  const ready = !!cutting && cutting.pts.length >= 3 && !cutting.drawing && !!cutting.view;
+  const act = (mode: 'remove' | 'keep', label: string) => {
+    const b = el('button', { 'data-act': `cut-${mode}` }, label) as HTMLButtonElement;
+    b.disabled = !ready;
+    b.onclick = () => void c.run(() => applyCut(c, mode));
+    return b;
+  };
+  const cancel = el('button', { 'data-act': 'cut-cancel' }, S.load.cutCancel);
+  cancel.onclick = () => { stopCut(c); c.refresh(); };
+  box.append(act('remove', S.load.cutRemove), act('keep', S.load.cutKeep), cancel);
+  return box;
+}
+
+async function applyCut(c: Ctx, mode: 'remove' | 'keep') {
+  if (!cutting?.view || cutting.pts.length < 3) return;
+  const s = c.state, f = cutting.f;
+  const i = s.files.indexOf(f);
+  const key = f.role && f.role !== 'die' ? f.role : `file-${i}`;
+  const shift: Vec3 = s.layout?.[key] ?? [0, 0, 0];
+  c.setStatus(S.load.cutting);
+  const out = await c.backend.call('cutMesh', f.mesh, cutting.view, shift, cutting.pts, mode);
+  if (!out) { c.setStatus(S.load.cutNothing); return; }
+  // a hole cut inside the scan (e.g. a tooth taken out) is closed like the scanner's gaps; the outer edge stays open
+  const { mesh } = await c.backend.call('fillHoles', out, { maxRatio: 0.9 });
+  cutUndo.set(f, [...(cutUndo.get(f) ?? []), f.mesh]);
+  f.mesh = mesh;
+  cutting.pts = []; cutting.view = null;
+  c.viewport.setLasso?.(null);
+  resetDerived(c);
+  c.setStatus('');
+  showScans(c, { bite: true, spread: true });
+  c.refresh();
+}
+
 // ---------- 1 불러오기 ----------
 const load: Step = {
   render(c) {
@@ -222,6 +298,7 @@ const load: Step = {
       };
       const rm = el('button', { 'data-act': 'remove', 'data-i': String(i), title: S.load.remove }, '✕');
       rm.onclick = () => {
+        if (cutting?.f === f) stopCut(c);
         c.state.files.splice(i, 1);
         c.state.layout = null;
         resetDerived(c);
@@ -232,7 +309,23 @@ const load: Step = {
       };
       const name = el('span', {}, f.name);
       if (f.holesFilled) name.append(el('small', { class: 'filled' }, ` ${S.load.holesFilled(f.holesFilled)}`));
-      list.append(el('div', { class: 'file' }, name, sel, rm));
+      const row = el('div', { class: 'file' }, name, sel);
+      if (f.role !== 'die') {
+        const cb = el('button', { 'data-act': 'cut', 'data-i': String(i), title: S.load.cut, class: cutting?.f === f ? 'on' : '' }, '✂');
+        cb.onclick = () => { if (cutting?.f === f) stopCut(c); else startCut(c, f); c.refresh(); };
+        row.append(cb);
+        if (cutUndo.get(f)?.length) {
+          const ub = el('button', { 'data-act': 'cut-undo', 'data-i': String(i), title: S.load.cutUndo }, '↶');
+          ub.onclick = () => {
+            f.mesh = cutUndo.get(f)!.pop()!;
+            resetDerived(c); showScans(c, { bite: true, spread: true }); c.refresh();
+          };
+          row.append(ub);
+        }
+      }
+      row.append(rm);
+      list.append(row);
+      if (cutting?.f === f) list.append(cutBox(c));
     });
     if (bothArches(c.state)) {
       // occlusion is optional: without it each arch is made on its own and the occlusion step is passed over
@@ -282,6 +375,7 @@ const load: Step = {
   },
   enter: async (c) => { clearOverlays(c); showScans(c, { bite: true, spread: true }); enableMove(c, 'load'); },
   leave: (c) => {
+    stopCut(c);
     c.viewport.setMovable(null, null);
     // no occlusion: the arches are set apart here, since the occlusion step is passed over
     if (bothArches(c.state) && c.state.occlusionMode === 'skip') setApart(c);
