@@ -2,8 +2,12 @@ import { flipWinding, signedVolume, vertexAdjacency, type IndexedMesh, type Vec3
 import { dijkstra } from './trim';
 import { symEigen } from './linalg';
 
-export interface DitchParams { widthMm: number; depthMm: number }
-export const DEFAULT_DITCH: DitchParams = { widthMm: 1.0, depthMm: 1.0 };
+/**
+ * widthMm: groove width beside the margin; depthMm: groove depth below the margin;
+ * marginDepthMm (dies only): how far below the detected gum line the margin sits (subgingival margin).
+ */
+export interface DitchParams { widthMm: number; depthMm: number; marginDepthMm?: number }
+export const DEFAULT_DITCH: DitchParams = { widthMm: 1.0, depthMm: 1.0, marginDepthMm: 0 };
 
 /**
  * Ditch below a margin: the surface on the gum side of the closed margin loop, within widthMm of it
@@ -160,7 +164,7 @@ export function dieProfile(die: IndexedMesh, scan: IndexedMesh, up: Vec3, widthM
  * model (before hollowing), lowers the gum in a band widthMm wide around the die to depthMm below where the die
  * meets the gum. Returns null when no gum is found around the die.
  */
-export function dieDitchCutter(die: IndexedMesh, scan: IndexedMesh, up: Vec3, p: DitchParams = DEFAULT_DITCH): IndexedMesh | null {
+export function dieDitchCutter(die: IndexedMesh, scan: IndexedMesh, up: Vec3, p: DitchParams = DEFAULT_DITCH, forView = false): IndexedMesh | null {
   const f = dieProfile(die, scan, up, p.widthMm);
   if (!f) return null;
   const { K, g } = f;
@@ -168,7 +172,8 @@ export function dieDitchCutter(die: IndexedMesh, scan: IndexedMesh, up: Vec3, p:
   const pos = new Float32Array(K * 4 * 3);
   const put = (i: number, r: number, k: number, h: number) => pos.set(f.point(r, k, h), 3 * i);
   for (let k = 0; k < K; k++) {
-    const bot = g[k] - p.depthMm, top = g[k] + 4, ro = rIn[k] + 0.1 + p.widthMm;
+    // forView: only the band that is actually taken away (gum line down to the groove floor), for the preview
+    const bot = g[k] - (p.marginDepthMm ?? 0) - p.depthMm, top = forView ? g[k] + 0.2 : g[k] + 4, ro = rIn[k] + 0.1 + p.widthMm;
     put(4 * k, rIn[k], k, bot); put(4 * k + 1, ro, k, bot); put(4 * k + 2, rIn[k], k, top); put(4 * k + 3, ro, k, top);
   }
   const idx: number[] = [];

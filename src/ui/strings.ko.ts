@@ -46,8 +46,9 @@ export const S = {
     drawing: '(그리는 중)',
     edit: '고치기',
     drawHelp: '지대치 마진을 따라 왼쪽 버튼으로 끌어 한 바퀴 그리세요 · 점을 끌어 이동 · 점에서 우클릭하면 삭제',
-    width: '홈 폭(mm)',
-    depth: '홈 깊이(mm)',
+    width: '홈 폭 (마진 옆으로, mm)',
+    depth: '홈 깊이 (마진 아래로, mm)',
+    marginDepth: '마진 깊이 (지대치 마진이 잇몸선보다 아래인 만큼, mm)',
   },
   base: {
     label: '라벨 각인 (베이스 앞면)',

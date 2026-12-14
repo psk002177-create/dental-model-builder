@@ -505,17 +505,19 @@ function diesNow(s: AppState) {
 
 /** Ditch rings around the dies that have ditching on (cached per die position, arch and groove size). */
 const cutterCache = new WeakMap<IndexedMesh, { key: string; cut: IndexedMesh | null }>();
-async function dieCutters(c: Ctx): Promise<{ arch: Arch; mesh: IndexedMesh | null; f: LoadedFile }[]> {
+const viewCache = new WeakMap<IndexedMesh, { key: string; cut: IndexedMesh | null }>();
+async function dieCutters(c: Ctx, forView = false): Promise<{ arch: Arch; mesh: IndexedMesh | null; f: LoadedFile }[]> {
   const s = c.state, out = [];
   for (const d of diesNow(s)) {
     if (d.f.ditch === false) continue;
     const scan = archMesh(s, d.arch);
-    const key = `${s.ditch.widthMm}/${s.ditch.depthMm}/${s.files.indexOf(d.f)}`;
-    let hit = cutterCache.get(d.mesh);
+    const key = `${s.ditch.widthMm}/${s.ditch.depthMm}/${s.ditch.marginDepthMm ?? 0}/${s.files.indexOf(d.f)}/${forView}`;
+    const cache = forView ? viewCache : cutterCache;
+    let hit = cache.get(d.mesh);
     if (!hit || hit.key !== key || (hit as { scan?: IndexedMesh }).scan !== scan) {
-      const cut = await c.backend.call('dieDitchCutter', d.mesh, scan, await occlusalUp(c, d.arch), s.ditch);
+      const cut = await c.backend.call('dieDitchCutter', d.mesh, scan, await occlusalUp(c, d.arch), s.ditch, forView);
       hit = { key, cut, scan } as typeof hit;
-      cutterCache.set(d.mesh, hit!);
+      cache.set(d.mesh, hit!);
     }
     out.push({ arch: d.arch, mesh: hit!.cut, f: d.f });
   }
@@ -525,7 +527,7 @@ async function dieCutters(c: Ctx): Promise<{ arch: Arch; mesh: IndexedMesh | nul
 /** Margin step preview: pink rings where the gum around dies will be cut; drawn margins show the ditched scan. */
 async function previewDitch(c: Ctx) {
   const s = c.state;
-  const cuts = await dieCutters(c);
+  const cuts = await dieCutters(c, true);
   for (let i = 0; i < 20; i++) c.viewport.setMesh(`ditch-${i}`, cuts[i]?.mesh ?? null, COLOR.margin, 0.45);
   for (const a of presentArches(s)) {
     let m = archMesh(s, a);
@@ -666,6 +668,7 @@ const margin: Step = {
     out.append(
       numberField(S.margin.width, s.ditch.widthMm, 0.1, 0.3, 3, (v) => { s.ditch.widthMm = v; invalidate(c); schedulePreview(c); c.refresh(); }, 'widthMm'),
       numberField(S.margin.depth, s.ditch.depthMm, 0.1, 0.2, 3, (v) => { s.ditch.depthMm = v; invalidate(c); schedulePreview(c); c.refresh(); }, 'depthMm'),
+      ...(dies.length ? [numberField(S.margin.marginDepth, s.ditch.marginDepthMm ?? 0, 0.1, 0, 3, (v) => { s.ditch.marginDepthMm = v; invalidate(c); schedulePreview(c); c.refresh(); }, 'marginDepthMm')] : []),
       el('p', { class: 'hint' }, S.margin.previewHelp), previewButton(c),
     );
     return out;

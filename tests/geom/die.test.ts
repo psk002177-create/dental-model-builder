@@ -81,3 +81,19 @@ it('ditching around a die: the model is cut down in a ring around the die, and t
   for (let v = 0; v < ditched.positions.length / 3; v++) top = Math.max(top, ditched.positions[3 * v + 2]);
   expect(top).toBeCloseTo(c[2] + 3, 2);
 }, 180000);
+
+it('margin depth moves the ditch down below the gum line by that much', async () => {
+  const lower = synthArch({ arch: 'lower' });
+  const { die, c } = roundDieOn(lower);
+  const p = defaultParams(null, lower);
+  const zMin = (m: IndexedMesh) => { let lo = Infinity; for (let i = 2; i < m.positions.length; i += 3) lo = Math.min(lo, m.positions[i]); return lo; };
+  const a = dieDitchCutter(die, lower, p.frame.z, { widthMm: 1, depthMm: 1 })!;
+  const b = dieDitchCutter(die, lower, p.frame.z, { widthMm: 1, depthMm: 1, marginDepthMm: 1.5 })!;
+  expect(zMin(a) - zMin(b)).toBeGreaterThan(1.2);
+  // the view-only ring stays close to the gum instead of reaching 4mm above it
+  const v = dieDitchCutter(die, lower, p.frame.z, { widthMm: 1, depthMm: 1 }, true)!;
+  let top = -Infinity; for (let i = 2; i < v.positions.length; i += 3) top = Math.max(top, v.positions[i]);
+  let topA = -Infinity; for (let i = 2; i < a.positions.length; i += 3) topA = Math.max(topA, a.positions[i]);
+  expect(topA - top).toBeGreaterThan(3);
+  void c;
+});

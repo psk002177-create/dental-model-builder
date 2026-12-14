@@ -19,7 +19,7 @@ export function removableDie(die: IndexedMesh, scan: IndexedMesh, up: Vec3, ditc
   const K = f.K;
   let gMin = Infinity, gMax = -Infinity;
   for (const x of f.g) { gMin = Math.min(gMin, x); gMax = Math.max(gMax, x); }
-  const cut = gMin - ditch.depthMm - 0.5;
+  const cut = gMin - (ditch.marginDepthMm ?? 0) - ditch.depthMm - 0.5;
   // widest outline of the die from the cut up to the gum: the socket must let all of it out
   const rFull = new Float64Array(K);
   for (let k = 0; k < K; k++) {

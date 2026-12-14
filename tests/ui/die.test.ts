@@ -117,3 +117,15 @@ it('export saves CHITUBOX-ready files, and can put every piece on one plate', as
   expect(app.state.error).toBeNull();
   expect(app.state.status).toContain('한 판');
 }, 240000);
+
+it('margin depth can be set for dies and reaches the build', async () => {
+  const lower = synthArch({ arch: 'lower' });
+  const { app, backend, root } = await run([{ name: 'lower_model_with_abutment.stl', buffer: writeBinaryStl(combine(lower, dieOn(lower))) }]);
+  while (app.step < 2) await app.next();
+  await app.whenIdle();
+  const f = root.querySelector<HTMLInputElement>('input[type=number][data-field="marginDepthMm"]')!;
+  f.value = '0.8'; f.dispatchEvent(new Event('change'));
+  while (app.step < 4) await app.next();
+  await app.whenIdle();
+  expect((backend.built.at(-1) as unknown as { ditch: { marginDepthMm: number } }).ditch.marginDepthMm).toBe(0.8);
+}, 240000);
