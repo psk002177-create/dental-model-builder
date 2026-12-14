@@ -168,13 +168,20 @@ export function dieDitchCutter(die: IndexedMesh, scan: IndexedMesh, up: Vec3, p:
   const f = dieProfile(die, scan, up, p.widthMm);
   if (!f) return null;
   const { K, g } = f;
-  const rIn = f.rIn.map((r) => Math.max(0.1, r - 0.1));
+  const bot = Array.from(g, (x) => x - (p.marginDepthMm ?? 0) - p.depthMm);
+  const top = Array.from(g, (x) => (forView ? x + 0.2 : x + 4));
+  const ro = Array.from(f.rIn, (r) => r + p.widthMm);
+  // When the die reaches below the groove floor it is put back whole afterwards, so cut everything inside the
+  // groove's outer edge: model material hugging the die under its margin (a lip) would otherwise hide the margin.
+  // A die that stops above the floor keeps a ring cutter, so the model still holds it.
+  let dieLow = Infinity;
+  for (const bin of f.at) for (const t of bin) dieLow = Math.min(dieLow, t.h);
+  if (!forView && dieLow < Math.min(...bot) - 0.3) return solidAround(f, ro, bot, top);
+  const rIn = Array.from(f.rIn, (r) => Math.max(0.1, r - 0.1));
   const pos = new Float32Array(K * 4 * 3);
   const put = (i: number, r: number, k: number, h: number) => pos.set(f.point(r, k, h), 3 * i);
   for (let k = 0; k < K; k++) {
-    // forView: only the band that is actually taken away (gum line down to the groove floor), for the preview
-    const bot = g[k] - (p.marginDepthMm ?? 0) - p.depthMm, top = forView ? g[k] + 0.2 : g[k] + 4, ro = rIn[k] + 0.1 + p.widthMm;
-    put(4 * k, rIn[k], k, bot); put(4 * k + 1, ro, k, bot); put(4 * k + 2, rIn[k], k, top); put(4 * k + 3, ro, k, top);
+    put(4 * k, rIn[k], k, bot[k]); put(4 * k + 1, ro[k], k, bot[k]); put(4 * k + 2, rIn[k], k, top[k]); put(4 * k + 3, ro[k], k, top[k]);
   }
   const idx: number[] = [];
   const quad = (a: number, b: number, c: number, d: number) => idx.push(a, b, c, a, c, d);
@@ -184,6 +191,20 @@ export function dieDitchCutter(die: IndexedMesh, scan: IndexedMesh, up: Vec3, p:
     quad(i + 2, i + 3, j + 3, j + 2); // top
     quad(i + 1, j + 1, j + 3, i + 3); // outer
     quad(i, i + 2, j + 2, j);         // inner
+  }
+  return outward({ positions: pos, indices: Uint32Array.from(idx) });
+}
+
+/** A closed solid around the die axis: per direction radius r[k], from height bot[k] up to top[k]. */
+function solidAround(f: DieProfile, r: number[], bot: number[], top: number[]): IndexedMesh {
+  const K = f.K, pos = new Float32Array((2 * K + 2) * 3);
+  for (let k = 0; k < K; k++) { pos.set(f.point(r[k], k, bot[k]), 3 * k); pos.set(f.point(r[k], k, top[k]), 3 * (K + k)); }
+  const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+  pos.set(f.point(0, 0, mean(bot)), 3 * 2 * K); pos.set(f.point(0, 0, mean(top)), 3 * (2 * K + 1));
+  const idx: number[] = [], cb = 2 * K, ct = 2 * K + 1;
+  for (let k = 0; k < K; k++) {
+    const j = (k + 1) % K;
+    idx.push(cb, j, k, ct, K + k, K + j, k, j, K + j, k, K + j, K + k);
   }
   return outward({ positions: pos, indices: Uint32Array.from(idx) });
 }

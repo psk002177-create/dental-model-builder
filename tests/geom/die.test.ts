@@ -97,3 +97,24 @@ it('margin depth moves the ditch down below the gum line by that much', async ()
   expect(topA - top).toBeGreaterThan(3);
   void c;
 });
+
+it('ditching takes away the model under a die shoulder too, so no lip of model hides the margin', async () => {
+  const lower = synthArch({ arch: 'lower' });
+  const { c } = roundDieOn(lower);
+  const M = lib().Manifold;
+  // abutment: narrow root, wider shoulder (margin) from c-0.5 up
+  const die = fromManifold(M.union([
+    M.cylinder(16.5, 1.6, 1.6, 48, false).translate([c[0], c[1], c[2] - 17]),
+    M.cylinder(3.5, 2.2, 2.2, 48, false).translate([c[0], c[1], c[2] - 0.5]),
+  ]));
+  const p = defaultParams(null, lower);
+  const cutter = dieDitchCutter(die, lower, p.frame.z, { widthMm: 1, depthMm: 1 })!;
+  // a small probe under the shoulder, outside the root
+  const probe = M.cube([0.2, 0.2, 0.2], true).translate([c[0], c[1] + 1.9, c[2] - 0.9]);
+  const left = (m: IndexedMesh) => toManifold(m).intersect(probe).volume();
+  const plain = (await buildModels(null, lower, { ...p, hinge: null, dies: [{ arch: 'lower', mesh: die }] })).lower!;
+  expect(left(plain)).toBeGreaterThan(0.005); // there is model there without ditching
+  const ditched = (await buildModels(null, lower, { ...p, hinge: null, dies: [{ arch: 'lower', mesh: die }], ditchCutters: [{ arch: 'lower', mesh: cutter }] })).lower!;
+  expect(validateForPrint(toManifold(ditched)).ok).toBe(true);
+  expect(left(ditched)).toBeLessThan(1e-4);
+}, 180000);
