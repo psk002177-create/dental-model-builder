@@ -145,6 +145,9 @@ export function dieProfile(die: IndexedMesh, scan: IndexedMesh, up: Vec3, widthM
     const r1 = g[(k + i) % K], r2 = g[(k - i + K) % K];
     g[k] = Number.isNaN(r1) ? r2 : Number.isNaN(r2) ? r1 : (r1 + r2) / 2;
   }
+  // a neighbouring tooth close to the die reads as very high "gum": cap it so the ditch does not climb up it
+  const med = Array.from(g).sort((x, y) => x - y)[Math.floor(K / 2)];
+  for (let k = 0; k < K; k++) g[k] = Math.min(g[k], med + 1);
   smoothRing(g);
   const gum = Float64Array.from(g);
   // An abutment's margin is its widest edge, with a narrower core above it. When the gum hides that edge
@@ -187,7 +190,7 @@ export function dieDitchCutter(die: IndexedMesh, scan: IndexedMesh, up: Vec3, p:
   if (!f) return null;
   const { K, g } = f;
   const bot = Array.from(g, (x) => x - (p.marginDepthMm ?? 0) - p.depthMm);
-  const top = Array.from(g, (x, k) => (forView ? Math.max(x, f.gum[k]) + 0.2 : Math.max(x, f.gum[k]) + 4));
+  const top = Array.from(g, (x, k) => Math.max(x, f.gum[k]) + (forView ? 0.2 : 1.5));
   const ro = Array.from(f.rIn, (r) => r + p.widthMm);
   // When the die reaches below the groove floor it is put back whole afterwards, so cut everything inside the
   // groove's outer edge: model material hugging the die under its margin (a lip) would otherwise hide the margin.

@@ -90,11 +90,11 @@ it('margin depth moves the ditch down below the gum line by that much', async ()
   const a = dieDitchCutter(die, lower, p.frame.z, { widthMm: 1, depthMm: 1 })!;
   const b = dieDitchCutter(die, lower, p.frame.z, { widthMm: 1, depthMm: 1, marginDepthMm: 1.5 })!;
   expect(zMin(a) - zMin(b)).toBeGreaterThan(1.2);
-  // the view-only ring stays close to the gum instead of reaching 4mm above it
+  // the view-only ring stays close to the gum instead of reaching above it like the cutter
   const v = dieDitchCutter(die, lower, p.frame.z, { widthMm: 1, depthMm: 1 }, true)!;
   let top = -Infinity; for (let i = 2; i < v.positions.length; i += 3) top = Math.max(top, v.positions[i]);
   let topA = -Infinity; for (let i = 2; i < a.positions.length; i += 3) topA = Math.max(topA, a.positions[i]);
-  expect(topA - top).toBeGreaterThan(3);
+  expect(topA - top).toBeGreaterThan(1);
   void c;
 });
 
@@ -135,4 +135,19 @@ it('the ditch follows the abutment margin (its widest edge) when the gum sits ab
   // groove floor 1mm below the margin, not 1mm below the gum (the gum is well above it)
   expect(zMin(cut)).toBeLessThan(c[2] - 4.2);
   expect(zMin(cut)).toBeGreaterThan(c[2] - 4.8);
+});
+
+it('a neighbouring tooth right next to the die does not pull the ditch up', () => {
+  const lower = synthArch({ arch: 'lower' });
+  const { die, c } = roundDieOn(lower);
+  // a tall neighbour standing 0.8mm from the die (r=2), dense like a scan
+  const nb = fromManifold(lib().Manifold.cube([3, 3, 8], false).translate([c[0] + 2.8, c[1] - 1.5, c[2] - 3]).refineToLength(0.3));
+  const scan: IndexedMesh = { positions: Float32Array.from([...lower.positions, ...nb.positions]), indices: lower.indices };
+  const p = defaultParams(null, lower);
+  const zMax = (m: IndexedMesh) => { let hi = -Infinity; for (let i = 2; i < m.positions.length; i += 3) hi = Math.max(hi, m.positions[i]); return hi; };
+  const base = dieDitchCutter(die, lower, p.frame.z, { widthMm: 1, depthMm: 1 }, true)!;
+  const near = dieDitchCutter(die, scan, p.frame.z, { widthMm: 1, depthMm: 1 }, true)!;
+  expect(zMax(near) - zMax(base)).toBeLessThan(1.2);
+  const cut = dieDitchCutter(die, scan, p.frame.z, { widthMm: 1, depthMm: 1 })!;
+  expect(zMax(cut)).toBeLessThan(c[2] + 2.5); // does not reach up the neighbour (top at c+5)
 });
