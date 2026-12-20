@@ -1068,7 +1068,11 @@ async function build(c: Ctx) {
 
 // ---------- 5 내보내기 (hinge step removed 2026-12-12: not used) ----------
 const exportStep: Step = {
-  async enter(c) { if (!c.state.result) await build(c); await lookAtTeeth(c); },
+  async enter(c) {
+    if (!c.state.result) await build(c);
+    else { clearOverlays(c); showResultOrScans(c); } // e.g. back on this case after the view was cleared
+    await lookAtTeeth(c);
+  },
   render(c) {
     const s = c.state;
     const out = el('div', {});

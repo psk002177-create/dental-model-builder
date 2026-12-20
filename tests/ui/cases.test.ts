@@ -50,3 +50,21 @@ it('going on to the export builds every case, so all of them can go on one plate
   expect(app.cases.map((c) => c.step)).toEqual([4, 4]);
   expect(root.querySelector('button[data-act="download-plate-all"]')!.textContent).toContain('2/2');
 }, 600000);
+
+it('the open case still shows its model after the other cases were moved along, and after switching tabs', async () => {
+  const { NullViewport } = await import('../../src/ui/viewport-types');
+  const shown = new Map<string, unknown>();
+  class SpyViewport extends NullViewport {
+    setMesh(id: string, m: unknown) { if (m) shown.set(id, m); else shown.delete(id); }
+    clearAll() { shown.clear(); }
+  }
+  const root = document.createElement('div'); document.body.appendChild(root);
+  const app = createApp(root, { backend: new InlineBackend(), viewport: new SpyViewport() });
+  await app.addFiles([file('가환자 36.stl', 'lower'), file('나환자 46.stl', 'lower')]);
+  await app.whenIdle();
+  while (app.step < 4) await app.next();
+  await app.whenIdle();
+  expect(shown.get('lower')).toBe(app.state.result!.lower);
+  await app.selectCase(1);
+  expect(shown.get('lower')).toBe(app.state.result!.lower);
+}, 600000);
