@@ -198,3 +198,11 @@ it('a thin scrap of scan surface is not taken for a die, open or closed', () => 
   expect(boundaryLoops(scrap(true))).toHaveLength(0);
   expect(looksLikeDie(scrap(true))).toBe(false);
 });
+
+it('a tooth-sized hollow shell (closed, but with thin walls) is still a die', async () => {
+  await getManifold();
+  const { Manifold } = lib();
+  const shell = fromManifold(Manifold.cylinder(6, 2.5, 2.5, 32, true).subtract(Manifold.cylinder(5.6, 2.3, 2.3, 32, true)));
+  expect(boundaryLoops(shell)).toHaveLength(0);
+  expect(looksLikeDie(shell)).toBe(true);
+});
