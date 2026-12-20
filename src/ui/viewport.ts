@@ -118,6 +118,12 @@ export class Viewport implements ViewportLike {
     this.scene.add(mesh);
   }
 
+  /** Remove everything shown (meshes, lines, points): used when another case is opened. */
+  clearAll() {
+    for (const id of [...this.meshes.keys()]) this.setMesh(id, null);
+    for (const [id, g] of [...this.overlays]) { this.scene.remove(g); g.traverse((o) => (o as Mesh).geometry?.dispose()); this.overlays.delete(id); }
+  }
+
   private overlay(id: string) {
     const old = this.overlays.get(id);
     if (old) { this.scene.remove(old); old.traverse((o) => (o as Mesh).geometry?.dispose()); }

@@ -58,3 +58,24 @@ it('starting fresh throws the saved work away', async () => {
   await c.app.whenReady();
   expect(c.root.querySelector('button[data-act="resume"]')).toBeNull();
 }, 120000);
+
+it('every case is saved and comes back', async () => {
+  const store = memoryStore();
+  const a = open(store);
+  await a.app.whenReady();
+  await a.app.addFiles([
+    { name: '가환자 36.stl', buffer: writeBinaryStl(synthArch({ arch: 'lower' })) },
+    { name: '나환자 15.stl', buffer: writeBinaryStl(synthArch({ arch: 'upper' })) },
+  ]);
+  await a.app.whenIdle();
+  await a.app.selectCase(1);
+  await a.app.flushSave();
+  const b = open(store);
+  await b.app.whenReady();
+  b.root.querySelector<HTMLButtonElement>('button[data-act="resume"]')!.click();
+  await b.app.whenReady(); await b.app.whenIdle();
+  expect(b.app.cases.map((c) => c.name)).toEqual(['가환자', '나환자']);
+  expect(b.app.state.files.map((f) => f.name)).toEqual(['나환자 15.stl']);
+  await b.app.selectCase(0);
+  expect(b.app.state.files.map((f) => f.name)).toEqual(['가환자 36.stl']);
+}, 240000);

@@ -62,8 +62,8 @@ const written = new WeakMap<Store, Set<number>>();
 const savedIn = (st: Store) => { let x = written.get(st); if (!x) { x = new Set(); written.set(st, x); } return x; };
 
 /** Save the work (meshes only when new). Nothing loaded = the saved session is removed. */
-export async function saveSession(store: Store, s: AppState, step: number) {
-  if (!s.files.length) { await clearSession(store); return; }
+export async function saveSession(store: Store, s: AppState, step: number, key = 'session', keep?: Set<number>) {
+  if (!s.files.length) { await clearOne(store, key, keep); return; }
   const savedIds = savedIn(store);
   const meshes = new Map<number, IndexedMesh>();
   const ref = (m: IndexedMesh | null) => { if (!m) return null; const i = idOf(m); meshes.set(i, m); return i; };
@@ -75,27 +75,57 @@ export async function saveSession(store: Store, s: AppState, step: number) {
   for (const [i, m] of meshes) if (!savedIds.has(i)) { await store.set(`mesh:${i}`, { positions: m.positions, indices: m.indices }); savedIds.add(i); }
   const rest: Partial<AppState> = {};
   for (const k of PLAIN) (rest as Record<string, unknown>)[k] = s[k];
-  const old = (await store.get('session')) as Saved | undefined;
+  const old = (await store.get(key)) as Saved | undefined;
   const rec: Saved = { v: 1, step, savedAt: Date.now(), meshIds: [...meshes.keys()], files, aligned, rest: JSON.parse(JSON.stringify(rest, typed)) };
-  await store.set('session', rec);
-  for (const i of old?.meshIds ?? []) if (!meshes.has(i)) { await store.del(`mesh:${i}`); savedIds.delete(i); }
+  await store.set(key, rec);
+  for (const i of old?.meshIds ?? []) if (!meshes.has(i) && !keep?.has(i)) { await store.del(`mesh:${i}`); savedIds.delete(i); }
 }
 
-export async function clearSession(store: Store) {
-  const old = (await store.get('session')) as Saved | undefined;
+async function clearOne(store: Store, key: string, keep?: Set<number>) {
+  const old = (await store.get(key)) as Saved | undefined;
   if (!old) return;
-  await store.del('session');
-  for (const i of old.meshIds) { await store.del(`mesh:${i}`); savedIn(store).delete(i); }
+  await store.del(key);
+  for (const i of old.meshIds) if (!keep?.has(i)) { await store.del(`mesh:${i}`); savedIn(store).delete(i); }
+}
+
+const caseKey = (i: number) => (i === 0 ? 'session' : `session:${i}`);
+interface CasesMeta { n: number; cur: number; names: string[]; keys: string[] }
+
+/** Remove all saved work. */
+export async function clearSession(store: Store) {
+  const meta = (await store.get('cases')) as CasesMeta | undefined;
+  for (let i = 0; i < Math.max(1, meta?.n ?? 1); i++) await clearOne(store, caseKey(i));
+  await store.del('cases');
+}
+
+/** Save every case (each under its own key) and which one is open. */
+export async function saveCases(store: Store, cases: { name: string; key: string; state: AppState; step: number }[], cur: number) {
+  const old = (await store.get('cases')) as CasesMeta | undefined;
+  // meshes still used by some case are never deleted while another case's record is rewritten
+  const keep = new Set<number>();
+  for (const k of cases) for (const m of [...k.state.files.map((f) => f.mesh), k.state.aligned.lower, k.state.aligned.bite]) if (m) keep.add(idOf(m));
+  for (let i = 0; i < cases.length; i++) await saveSession(store, cases[i].state, cases[i].step, caseKey(i), keep);
+  for (let i = cases.length; i < (old?.n ?? 0); i++) await clearOne(store, caseKey(i), keep);
+  await store.set('cases', { n: cases.length, cur, names: cases.map((k) => k.name), keys: cases.map((k) => k.key) } satisfies CasesMeta);
 }
 
 /** What was saved, for the "pick up where you left off" prompt. */
 export async function peekSession(store: Store): Promise<{ files: string[]; step: number; savedAt: number } | null> {
-  const r = (await store.get('session')) as Saved | undefined;
-  return r?.v === 1 && r.files.length ? { files: r.files.filter((f) => f.parent < 0).map((f) => f.name), step: r.step, savedAt: r.savedAt } : null;
+  const meta = (await store.get('cases')) as CasesMeta | undefined;
+  const files: string[] = [];
+  let step = 0, savedAt = 0;
+  for (let i = 0; i < (meta?.n ?? 1); i++) {
+    const r = (await store.get(caseKey(i))) as Saved | undefined;
+    if (r?.v !== 1 || !r.files.length) continue;
+    files.push(...r.files.filter((f) => f.parent < 0).map((f) => f.name));
+    if (i === (meta?.cur ?? 0)) step = r.step;
+    savedAt = Math.max(savedAt, r.savedAt);
+  }
+  return files.length ? { files, step, savedAt } : null;
 }
 
-export async function loadSession(store: Store): Promise<{ state: AppState; step: number } | null> {
-  const r = (await store.get('session')) as Saved | undefined;
+async function loadOne(store: Store, key: string): Promise<{ state: AppState; step: number } | null> {
+  const r = (await store.get(key)) as Saved | undefined;
   if (!r || r.v !== 1) return null;
   const meshes = new Map<number, IndexedMesh>();
   for (const i of r.meshIds) {
@@ -109,6 +139,23 @@ export async function loadSession(store: Store): Promise<{ state: AppState; step
   r.files.forEach((f, i) => { if (f.parent >= 0) s.files[i].parent = s.files[f.parent]; });
   s.aligned = { lower: r.aligned.lower === null ? null : meshes.get(r.aligned.lower)!, bite: r.aligned.bite === null ? null : meshes.get(r.aligned.bite)! };
   return { state: s, step: r.step };
+}
+
+/** The first saved case (older saves hold just one). */
+export async function loadSession(store: Store) { return loadOne(store, 'session'); }
+
+/** Every saved case and which one was open. */
+export async function loadCases(store: Store): Promise<{ cases: { name: string; key: string; state: AppState; step: number }[]; cur: number } | null> {
+  const meta = (await store.get('cases')) as CasesMeta | undefined;
+  const out: { name: string; key: string; state: AppState; step: number }[] = [];
+  let cur = 0;
+  for (let i = 0; i < (meta?.n ?? 1); i++) {
+    const r = await loadOne(store, caseKey(i));
+    if (!r) continue;
+    if (i === (meta?.cur ?? 0)) cur = out.length;
+    out.push({ name: meta?.names[i] ?? '', key: meta?.keys[i] ?? '', state: r.state, step: r.step });
+  }
+  return out.length ? { cases: out, cur } : null;
 }
 
 // typed arrays inside trim lines / margins survive the JSON round trip

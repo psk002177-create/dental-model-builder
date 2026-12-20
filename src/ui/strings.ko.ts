@@ -94,7 +94,11 @@ export const S = {
     offsetBehind: '최후방 치아 뒤 거리(mm)', axisHeight: '축 높이(교합평면 기준, mm)', armThickness: '받침 두께(mm)',
     single: '한 악궁만 있어 힌지 없이 만듭니다.',
   },
+  cases: { label: '케이스', none: '새 케이스' },
   export: {
+    plateAll: (ready: number, all: number) => `모든 케이스 한 판에 배치해 저장 (${ready}/${all}개 완성)`,
+    plateAllName: '전체케이스_한판',
+    notBuilt: (names: string[]) => `아직 안 만든 케이스: ${names.join(', ')} · 그 케이스 탭에서 내보내기까지 가면 함께 들어갑니다.`,
     building: '모델 만드는 중…',
     format: '파일 형식',
     download: (arch: string) => `${arch} 저장`,

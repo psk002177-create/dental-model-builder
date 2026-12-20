@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { getManifold, toManifold, fromManifold, validateForPrint } from '../../src/geom/manifold';
-import { DEFAULT_HOLLOW, hollowOpenBottom, ventPlacements } from '../../src/geom/hollow';
+import { getManifold, lib, toManifold, fromManifold, validateForPrint } from '../../src/geom/manifold';
+import { DEFAULT_HOLLOW, hollowOpenBottom, ventPlacements, subtractVents } from '../../src/geom/hollow';
 import { extrudeToBase } from '../../src/geom/base';
 import { autoTrimLine, cutAlongTrim } from '../../src/geom/trim';
 import { fitOcclusalFrame, toFrame } from '../../src/geom/frame';
@@ -81,5 +81,23 @@ describe('hollow', () => {
     expect(validateForPrint(toManifold(result)).ok).toBe(true);
     const back = readMesh(writeBinaryStl(result), 'r.stl');
     expect(isClosedOriented(back)).toBe(true);
+  });
+});
+
+describe('subtractVents', () => {
+  it('skips a vent that would cut the model into pieces and keeps the others', async () => {
+    await getManifold();
+    const { Manifold } = lib();
+    // two blocks joined only by a low 1mm bridge at the floor
+    const a = Manifold.cube([10, 10, 10]), b = Manifold.cube([10, 10, 10]).translate([14, 0, 0]);
+    const bridge = Manifold.cube([8, 2, 1]).translate([8, 4, 0]);
+    const solid = Manifold.union([a, b, bridge]);
+    const cut = Manifold.cylinder(6, 1.5, 1.5, 24, true).rotate([90, 0, 0]).translate([12, 5, 0.5]); // through the bridge
+    const ok = Manifold.cylinder(6, 1.5, 1.5, 24, true).rotate([0, 90, 0]).translate([0, 5, 0.5]); // notch in block a
+    expect(solid.decompose().length).toBe(1);
+    expect(solid.subtract(cut).decompose().length).toBe(2);
+    const r = subtractVents(solid, [cut, ok]);
+    expect(r.decompose().length).toBe(1);
+    expect(r.volume()).toBeLessThan(solid.volume() - 1);
   });
 });

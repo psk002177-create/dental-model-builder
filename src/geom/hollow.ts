@@ -55,8 +55,8 @@ export function ventPlacements(solid: Manifold, frame: Frame, arch: Arch, p: Hol
   return out;
 }
 
-/** Cylinders that cut the vents (world coordinates), or null when there are none. */
-export function ventCutter(solid: Manifold, frame: Frame, arch: Arch, p: HollowParams): Manifold | null {
+/** Cylinders that cut the vents (world coordinates), one per vent. */
+export function ventCutters(solid: Manifold, frame: Frame, arch: Arch, p: HollowParams): Manifold[] {
   const { Manifold } = lib();
   const T = toFrame(frame);
   const len = 2 * p.wall + 6;
@@ -65,7 +65,22 @@ export function ventCutter(solid: Manifold, frame: Frame, arch: Arch, p: HollowP
     const alongX = Math.abs(a[0] - c[0]) > Math.abs(a[1] - c[1]);
     return Manifold.cylinder(len, p.ventDia / 2, p.ventDia / 2, 24, true).rotate(alongX ? [0, 90, 0] : [90, 0, 0]).translate(c);
   });
-  return cyls.length ? Manifold.union(cyls).transform(mat(fromFrame(frame))) : null;
+  const W = mat(fromFrame(frame));
+  return cyls.map((c) => c.transform(W));
+}
+
+/**
+ * Cut the vents one at a time, skipping any vent that would split the model into more pieces
+ * (for example a notch through a thin low bridge inside an upper arch).
+ */
+export function subtractVents(m: Manifold, vents: Manifold[]): Manifold {
+  let cur = m, parts = m.decompose().length;
+  for (const v of vents) {
+    const next = cur.subtract(v);
+    const n = next.decompose().length;
+    if (n <= parts) { cur = next; parts = n; }
+  }
+  return cur;
 }
 
 /**
@@ -122,7 +137,6 @@ export function hollowOpenBottom(solid: Manifold, frame: Frame, arch: Arch, p: H
   const zHi = up === 1 ? z1 + GRID : floorZ + BELOW + GRID;
   const cavity = Manifold.levelSet(sdf as never, { min: [x0 - GRID, y0 - GRID, zLo], max: [x1 + GRID, y1 + GRID, zHi] }, GRID, p.wall);
 
-  const vents = ventCutter(solid, frame, arch, p);
   const hollowed = solid.subtract(cavity.transform(mat(fromFrame(frame))));
-  return vents ? hollowed.subtract(vents) : hollowed;
+  return subtractVents(hollowed, ventCutters(solid, frame, arch, p));
 }

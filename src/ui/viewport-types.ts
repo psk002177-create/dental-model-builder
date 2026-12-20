@@ -34,6 +34,8 @@ export interface ViewportLike {
   toScreen?(ev: PointerEvent | MouseEvent): [number, number];
   /** a drawn outline over the view, in screen coordinates; null hides it */
   setLasso?(pts: [number, number][] | null): void;
+  /** remove everything shown */
+  clearAll?(): void;
 }
 
 export class NullViewport implements ViewportLike {
@@ -46,4 +48,5 @@ export class NullViewport implements ViewportLike {
   screenDistance() { return Infinity; }
   setMovable(_ids?: string[] | null, _onMoved?: ((id: string, delta: Vec3) => void) | null) {}
   setDisplay(_id?: string, _d?: { on: boolean; fade: number }) {}
+  clearAll() {}
 }

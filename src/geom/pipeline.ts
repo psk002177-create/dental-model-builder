@@ -4,7 +4,7 @@ import { DEFAULT_DITCH, ditchBelowMargin, type DitchParams } from './ditch';
 import { removableDie } from './sawdie';
 import { labelCutter, type LabelParams } from './label';
 import { buildHinge, DEFAULT_HINGE, type HingeParams } from './hinge';
-import { DEFAULT_HOLLOW, hollowOpenBottom, ventCutter, type HollowParams } from './hollow';
+import { DEFAULT_HOLLOW, hollowOpenBottom, subtractVents, ventCutters, type HollowParams } from './hollow';
 import { fromManifold, lib, MeshInvalidError, toManifold, validateForPrint, type Manifold } from './manifold';
 import type { Arch, Frame, IndexedMesh, Vec3 } from './mesh';
 import { autoTrimLine, cutAlongTrim, type TrimLine } from './trim';
@@ -86,8 +86,7 @@ export async function buildModels(upper: IndexedMesh | null, lower: IndexedMesh 
     let final = hollowOpenBottom(solid, p.frame, arch, p.hollow);
     if (hinge) {
       final = final.add(arch === 'upper' ? hinge.upperPart : hinge.lowerPart);
-      const vents = ventCutter(solid, p.frame, arch, p.hollow);
-      if (vents) final = final.subtract(vents); // re-open vents in case hinge material covers them
+      final = subtractVents(final, ventCutters(solid, p.frame, arch, p.hollow)); // re-open vents in case hinge material covers them
     }
     if (p.label) {
       const cut = labelCutter(solid, p.frame, arch, p.label);

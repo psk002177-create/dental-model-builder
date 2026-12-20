@@ -17,6 +17,12 @@ export interface Ctx {
   refresh(): void;
   run(task: () => Promise<unknown>): Promise<unknown>;
   setStatus(s: string): void;
+  /** the patient case being worked on (file names start with it) */
+  caseName?: string;
+  /** load files, sorted into patient cases (set by the app) */
+  loadFiles?(files: { name: string; buffer: ArrayBuffer }[]): Promise<void>;
+  /** every case, for putting all of them on one plate */
+  cases?(): { name: string; state: AppState }[];
 }
 
 export interface Step {
@@ -129,7 +135,7 @@ function dieNow(s: AppState, f: LoadedFile, a: Arch): IndexedMesh {
 }
 
 /** Dies loaded on their own: find the arch each sits on (again whenever roles change). */
-async function attachDies(c: Ctx) {
+export async function attachDies(c: Ctx) {
   const s = c.state;
   for (const f of s.files) {
     if (f.role !== 'die' || f.parent) continue;
@@ -324,7 +330,7 @@ const load: Step = {
     const take = async (fl: FileList | null) => {
       if (!fl) return;
       const files = await Promise.all(Array.from(fl).map(async (f) => ({ name: f.name, buffer: await f.arrayBuffer() })));
-      void c.run(() => load.addFiles!(c, files));
+      void c.run(() => (c.loadFiles ? c.loadFiles(files) : load.addFiles!(c, files)));
     };
     input.onchange = () => take(input.files);
     drop.ondragover = (e) => e.preventDefault();
@@ -1103,6 +1109,27 @@ const exportStep: Step = {
       });
       out.append(all);
     }
+    const cases = c.cases?.() ?? [];
+    if (cases.length > 1) {
+      // every patient's finished models on one plate
+      const ready = cases.filter((k) => k.state.result);
+      const every = el('button', { 'data-act': 'download-plate-all' }, S.export.plateAll(ready.length, cases.length)) as HTMLButtonElement;
+      every.disabled = !ready.length;
+      every.onclick = () => c.run(async () => {
+        const items: Promise<IndexedMesh>[] = [];
+        for (const k of ready) {
+          const kc: Ctx = { ...c, state: k.state };
+          const r = k.state.result!;
+          items.push(...presentArches(k.state).filter((a) => r[a]).map((a) => posed(kc, { arch: a })), ...(r.dies ?? []).map((d) => posed(kc, { die: d })));
+        }
+        const { mesh, fits } = await c.backend.call('layoutPlate', await Promise.all(items), SATURN3_ULTRA);
+        await save({ ...c, caseName: undefined }, mesh, S.export.plateAllName);
+        c.setStatus(fits ? S.export.plateOk : S.export.plateTooBig);
+      });
+      out.append(every);
+      const missing = cases.filter((k) => !k.state.result && k.state.files.length).map((k) => k.name);
+      if (missing.length) out.append(el('p', { class: 'hint' }, S.export.notBuilt(missing)));
+    }
     if (!s.result && s.error) out.append(el('p', { class: 'error' }, S.export.failed));
     return out;
   },
@@ -1122,7 +1149,8 @@ async function save(c: Ctx, m: IndexedMesh, base: string) {
   const buf = s.format === 'stl' ? await c.backend.call('writeBinaryStl', m)
     : s.format === 'ply' ? await c.backend.call('writePly', m) : await c.backend.call('writeObj', m);
   const url = URL.createObjectURL(new Blob([buf]));
-  const link = el('a', { href: url, download: `${base}.${s.format}` });
+  const name = c.caseName ? `${c.caseName}_${base}` : base;
+  const link = el('a', { href: url, download: `${name}.${s.format}` });
   document.body.append(link);
   link.click();
   link.remove();
