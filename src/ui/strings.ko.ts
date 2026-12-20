@@ -103,7 +103,7 @@ export const S = {
     format: '파일 형식',
     download: (arch: string) => `${arch} 저장`,
     pose: 'CHITUBOX용으로 저장 (바닥이 아래 · 판 가운데 · 다이는 포스트가 아래)',
-    plate: '한 판에 모두 배치해 저장 (Saturn 3 Ultra)',
+    plate: '한 판에 모두 배치해 저장',
     plateName: '한판_배치',
     partial: (why: string) => `일부만 완성됐습니다. 실패: ${why}. 완성된 모델은 저장할 수 있습니다.`,
     plateOk: '한 판(218.9×122.9mm)에 모두 들어갑니다.',

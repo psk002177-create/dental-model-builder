@@ -34,29 +34,37 @@ export function removableDie(die: IndexedMesh, scan: IndexedMesh, up: Vec3, ditc
     return c > 0 ? Math.min(r, d / c) : r;
   });
   const { taper: t, clearanceMm: cl, wallMm: w } = SAW;
-  // the model's bottom along the die axis: the sleeve stands on it as a closed column, and the post stops
-  // short of it so the socket keeps a solid floor (the die rests there and can't drop through)
+  // the model's bottom, measured along the model's own up (the die axis may lean): the sleeve stands on it as a
+  // closed column, and the post stops short of it so the socket keeps a solid floor
+  const { floorMm, keyDia, keyMm } = SAW;
+  const dotUp = (q: ArrayLike<number>, i = 0) => q[i] * up[0] + q[i + 1] * up[1] + q[i + 2] * up[2];
   let floorH = -Infinity;
   if (model) {
     floorH = Infinity;
-    const P = model.positions, z = f.z;
-    for (let i = 0; i < P.length; i += 3) floorH = Math.min(floorH, P[i] * z[0] + P[i + 1] * z[1] + P[i + 2] * z[2]);
+    const P = model.positions;
+    for (let i = 0; i < P.length; i += 3) floorH = Math.min(floorH, dotUp(P, i));
   }
-  // under the post: a small round key (raised on the die, sunk in the socket floor) that keeps the die from
-  // shifting, and at least floorMm of solid floor under the key. A low base shortens the post (to 1mm at least).
-  const { floorMm, keyDia, keyMm } = SAW;
-  const below = 0.3 + keyMm + floorMm; // post bottom to model bottom
-  const L = Math.max(1, Math.min(SAW.postMm, Number.isFinite(floorH) ? cut - below - floorH : SAW.postMm));
   const add = (a: Float64Array, x: number, m = 1) => a.map((r) => r * m + x);
   const ring = (r: number) => new Float64Array(K).fill(r);
+  // under the post: a small round key (raised on the die, sunk in the socket floor) that keeps the die from shifting
+  const lowerSocket = (pb: number) => [
+    axialPrism(f, add(rFlat, cl, t), pb - 0.3, add(rFlat, cl), cut + 0.01),
+    axialPrism(f, ring(keyDia / 2 * 0.7 + cl), pb - keyMm - cl, ring(keyDia / 2 + cl), pb - 0.29),
+  ];
+  const lowest = (ms: IndexedMesh[]) => Math.min(...ms.map((m) => { let lo = Infinity; for (let i = 0; i < m.positions.length; i += 3) lo = Math.min(lo, dotUp(m.positions, i)); return lo; }));
+  // a low base shortens the post (to 1mm at least) until the whole socket is floorMm above the bottom
+  let L = SAW.postMm;
+  if (Number.isFinite(floorH)) while (L > 1 && lowest(lowerSocket(cut - L)) < floorH + floorMm) L = Math.max(1, L - 0.25);
   const pb = cut - L; // post bottom
   const post = fromManifold(toManifold(axialPrism(f, add(rFlat, 0, t), pb, rFlat, cut + 0.02))
     .add(toManifold(axialPrism(f, ring(keyDia / 2 * 0.7), pb - keyMm, ring(keyDia / 2), pb + 0.02))));
-  const sockLow = toManifold(axialPrism(f, add(rFlat, cl, t), pb - 0.3, add(rFlat, cl), cut + 0.01));
-  const sockKey = toManifold(axialPrism(f, ring(keyDia / 2 * 0.7 + cl), pb - keyMm - cl, ring(keyDia / 2 + cl), pb - 0.29));
+  const [sl, sk] = lowerSocket(pb).map(toManifold);
   const sockUp = toManifold(axialPrism(f, add(rFull, cl), cut, add(rFull, cl), gMax + 5));
-  const socket = fromManifold(sockLow.add(sockKey).add(sockUp));
-  const sleeveBot = Number.isFinite(floorH) ? Math.min(floorH - 0.5, pb - 0.3 - w) : pb - 0.3 - w;
+  const socket = fromManifold(sl.add(sk).add(sockUp));
+  // the sleeve reaches below the bottom all round (clipped to the model later), even where the axis leans
+  const lean = Math.sqrt(Math.max(0, 1 - Math.min(1, Math.abs(dotUp(f.z)) ** 2)));
+  const reach = (Math.max(...rFlat) + cl + w) * lean / Math.max(0.2, Math.abs(dotUp(f.z)));
+  const sleeveBot = Number.isFinite(floorH) ? Math.min(pb - 0.3 - w, pb - (dotUp(f.point(0, 0, pb)) - floorH) / Math.max(0.2, Math.abs(dotUp(f.z))) - reach - 0.5) : pb - 0.3 - w;
   const sleeve = axialPrism(f, add(rFlat, cl + w, t), sleeveBot, add(rFlat, cl + w), cut - 0.3);
   const n = f.z;
   const top = fromManifold(toManifold(die).trimByPlane(n, cut));

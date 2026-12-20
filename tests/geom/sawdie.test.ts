@@ -69,3 +69,15 @@ it('with a very low base the post gets shorter so 1mm+ of floor stays under it, 
   expect(model.intersect(probe).volume()).toBeGreaterThan(0.2);
   expect(model.intersect(toManifold(piece)).volume()).toBeLessThan(0.05);
 }, 180000);
+
+it('a tilted die still leaves a closed floor: the post stops 1mm above the model bottom all round', async () => {
+  const lower = synthArch({ arch: 'lower' });
+  const { c } = roundDieOn(lower, true);
+  // the same round die, leaning 20° (abutments are often not upright)
+  const die = fromManifold(lib().Manifold.cylinder(40, 2, 2, 48, true).translate([0, 0, 3 - 20]).rotate([20, 0, 0]).translate([c[0], c[1], c[2]]));
+  const p = defaultParams(null, lower);
+  const out = await buildModels(null, lower, { ...p, height: { ...p.height, lower: 10 }, hinge: null, dies: [{ arch: 'lower', mesh: die, removable: true }] });
+  const floor = zRange(out.lower!)[0];
+  expect(zRange(out.dies![0].mesh)[0]).toBeGreaterThanOrEqual(floor + 1 - 1e-3);
+  expect(toManifold(out.lower!).intersect(toManifold(out.dies![0].mesh)).volume()).toBeLessThan(0.05);
+}, 180000);
