@@ -45,7 +45,27 @@ it('the socket under a removable die is closed at the bottom, so the die rests o
   const model = toManifold(out.lower!), floor = zRange(out.lower!)[0];
   const post = zRange(out.dies![0].mesh)[0];
   // the post ends above the model's bottom, with the socket floor under it
-  expect(post).toBeGreaterThan(floor + 1.5);
+  expect(post).toBeGreaterThanOrEqual(floor + 1 - 1e-3);
   const probe = lib().Manifold.cube([0.6, 0.6, 0.6], true).translate([c[0], c[1], (floor + post) / 2]);
   expect(model.intersect(probe).volume()).toBeGreaterThan(0.2);
+}, 180000);
+
+it('with a very low base the post gets shorter so 1mm+ of floor stays under it, and the die bottom has a key that sits in the floor', async () => {
+  const lower = synthArch({ arch: 'lower' });
+  const { die, c } = roundDieOn(lower, true);
+  const p = defaultParams(null, lower);
+  const out = await buildModels(null, lower, { ...p, height: { ...p.height, lower: 9.5 }, hinge: null, dies: [{ arch: 'lower', mesh: die, removable: true }] });
+  const model = toManifold(out.lower!), floor = zRange(out.lower!)[0];
+  const piece = out.dies![0].mesh;
+  const low = zRange(piece)[0];
+  expect(low).toBeGreaterThanOrEqual(floor + 1 - 1e-3);
+  // the lowest part of the piece is a narrow key on the axis, not the whole post bottom
+  const P = piece.positions;
+  let far = 0;
+  for (let i = 0; i < P.length; i += 3) if (P[i + 2] < low + 0.05) far = Math.max(far, Math.hypot(P[i] - c[0], P[i + 1] - c[1]));
+  expect(far).toBeLessThan(1.2);
+  // the floor under the key is solid
+  const probe = lib().Manifold.cube([0.6, 0.6, 0.6], true).translate([c[0], c[1], floor + 0.5]);
+  expect(model.intersect(probe).volume()).toBeGreaterThan(0.2);
+  expect(model.intersect(toManifold(piece)).volume()).toBeLessThan(0.05);
 }, 180000);

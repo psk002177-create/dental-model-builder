@@ -3,7 +3,7 @@ import { fromManifold, toManifold } from './manifold';
 import type { IndexedMesh, Vec3 } from './mesh';
 
 /** Removable (sawed) die settings: post length, taper (bottom / top radius), fit clearance, socket wall. */
-export const SAW = { postMm: 8, taper: 0.85, clearanceMm: 0.1, wallMm: 2 };
+export const SAW = { postMm: 8, taper: 0.85, clearanceMm: 0.1, wallMm: 2, floorMm: 1, keyDia: 2, keyMm: 0.8 };
 
 /**
  * A die that lifts out of the model. Cut just below the ditch floor (where the die meets the gum, less the ditch
@@ -42,13 +42,21 @@ export function removableDie(die: IndexedMesh, scan: IndexedMesh, up: Vec3, ditc
     const P = model.positions, z = f.z;
     for (let i = 0; i < P.length; i += 3) floorH = Math.min(floorH, P[i] * z[0] + P[i + 1] * z[1] + P[i + 2] * z[2]);
   }
-  const L = Math.max(3, Math.min(SAW.postMm, cut - 0.3 - w - floorH));
+  // under the post: a small round key (raised on the die, sunk in the socket floor) that keeps the die from
+  // shifting, and at least floorMm of solid floor under the key. A low base shortens the post (to 1mm at least).
+  const { floorMm, keyDia, keyMm } = SAW;
+  const below = 0.3 + keyMm + floorMm; // post bottom to model bottom
+  const L = Math.max(1, Math.min(SAW.postMm, Number.isFinite(floorH) ? cut - below - floorH : SAW.postMm));
   const add = (a: Float64Array, x: number, m = 1) => a.map((r) => r * m + x);
-  const post = axialPrism(f, add(rFlat, 0, t), cut - L, rFlat, cut + 0.02);
-  const sockLow = toManifold(axialPrism(f, add(rFlat, cl, t), cut - L - 0.3, add(rFlat, cl), cut + 0.01));
+  const ring = (r: number) => new Float64Array(K).fill(r);
+  const pb = cut - L; // post bottom
+  const post = fromManifold(toManifold(axialPrism(f, add(rFlat, 0, t), pb, rFlat, cut + 0.02))
+    .add(toManifold(axialPrism(f, ring(keyDia / 2 * 0.7), pb - keyMm, ring(keyDia / 2), pb + 0.02))));
+  const sockLow = toManifold(axialPrism(f, add(rFlat, cl, t), pb - 0.3, add(rFlat, cl), cut + 0.01));
+  const sockKey = toManifold(axialPrism(f, ring(keyDia / 2 * 0.7 + cl), pb - keyMm - cl, ring(keyDia / 2 + cl), pb - 0.29));
   const sockUp = toManifold(axialPrism(f, add(rFull, cl), cut, add(rFull, cl), gMax + 5));
-  const socket = fromManifold(sockLow.add(sockUp));
-  const sleeveBot = Number.isFinite(floorH) ? Math.min(floorH - 0.5, cut - L - 0.3 - w) : cut - L - 0.3 - w;
+  const socket = fromManifold(sockLow.add(sockKey).add(sockUp));
+  const sleeveBot = Number.isFinite(floorH) ? Math.min(floorH - 0.5, pb - 0.3 - w) : pb - 0.3 - w;
   const sleeve = axialPrism(f, add(rFlat, cl + w, t), sleeveBot, add(rFlat, cl + w), cut - 0.3);
   const n = f.z;
   const top = fromManifold(toManifold(die).trimByPlane(n, cut));
