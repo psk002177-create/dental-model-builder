@@ -5,7 +5,7 @@ import { dieDitchCutter } from '../../src/geom/ditch';
 import { buildModels, defaultParams } from '../../src/geom/pipeline';
 import { fromManifold, getManifold, lib, toManifold, validateForPrint } from '../../src/geom/manifold';
 import { toFrame } from '../../src/geom/frame';
-import { transformPoint, type IndexedMesh } from '../../src/geom/mesh';
+import { boundaryLoops, transformPoint, type IndexedMesh } from '../../src/geom/mesh';
 
 beforeAll(async () => { await getManifold(); });
 
@@ -168,4 +168,33 @@ it('an abutment scanned as an open tube (screw hole and bottom open) is closed i
   expect(validateForPrint(toManifold(die)).ok).toBe(true);
   // a big open arch is not taken for one
   expect(closeOpenDie(synthArch({ arch: 'lower' }))).toBeNull();
+});
+
+/** A thin curved scrap of scan surface (a flap of gum floating off the model), open or closed. */
+function scrap(closed: boolean): IndexedMesh {
+  const nu = 20, nv = 5, pos: number[] = [], idx: number[] = [];
+  for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) {
+    const u = i / nu, v = j / nv;
+    pos.push(u * 12, v * 3, 1.5 * Math.sin(u * Math.PI)); // 12 × 3mm, gently bent
+  }
+  const at = (i: number, j: number) => i * (nv + 1) + j;
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) idx.push(at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j), at(i + 1, j + 1), at(i, j + 1));
+  const m = { positions: new Float32Array(pos), indices: new Uint32Array(idx) };
+  if (!closed) return m;
+  // a 0.3mm thick sliver: the same sheet again, offset and flipped, with the rim closed by fillHoles
+  const n = pos.length / 3, p2 = [...pos], i2 = [...idx];
+  for (let k = 0; k < n; k++) p2.push(pos[3 * k], pos[3 * k + 1], pos[3 * k + 2] - 0.3);
+  for (let t = 0; t < idx.length; t += 3) i2.push(idx[t] + n, idx[t + 2] + n, idx[t + 1] + n);
+  const at2 = (i: number, j: number) => at(i, j);
+  const rim: [number, number][] = [];
+  for (let i = 0; i < nu; i++) rim.push([at2(i, 0), at2(i + 1, 0)], [at2(i + 1, nv), at2(i, nv)]);
+  for (let j = 0; j < nv; j++) rim.push([at2(nu, j), at2(nu, j + 1)], [at2(0, j + 1), at2(0, j)]);
+  for (const [a, b] of rim) i2.push(a, b + n, b, a, a + n, b + n);
+  return { positions: new Float32Array(p2), indices: new Uint32Array(i2) };
+}
+
+it('a thin scrap of scan surface is not taken for a die, open or closed', () => {
+  expect(closeOpenDie(scrap(false))).toBeNull();
+  expect(boundaryLoops(scrap(true))).toHaveLength(0);
+  expect(looksLikeDie(scrap(true))).toBe(false);
 });
