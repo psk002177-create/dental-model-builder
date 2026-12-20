@@ -1,6 +1,6 @@
 import { beforeAll, expect, it } from 'vitest';
 import { synthArch } from '../fixtures/synth';
-import { attachArch, looksLikeDie } from '../../src/geom/die';
+import { attachArch, closeOpenDie, looksLikeDie } from '../../src/geom/die';
 import { dieDitchCutter } from '../../src/geom/ditch';
 import { buildModels, defaultParams } from '../../src/geom/pipeline';
 import { fromManifold, getManifold, lib, toManifold, validateForPrint } from '../../src/geom/manifold';
@@ -150,4 +150,22 @@ it('a neighbouring tooth right next to the die does not pull the ditch up', () =
   expect(zMax(near) - zMax(base)).toBeLessThan(1.2);
   const cut = dieDitchCutter(die, scan, p.frame.z, { widthMm: 1, depthMm: 1 })!;
   expect(zMax(cut)).toBeLessThan(c[2] + 2.5); // does not reach up the neighbour (top at c+5)
+});
+
+it('an abutment scanned as an open tube (screw hole and bottom open) is closed into a die', () => {
+  // open tube: a cylinder with both caps taken off
+  const cyl = fromManifold(lib().Manifold.cylinder(6, 2.5, 2.5, 48, true).refineToLength(0.5));
+  const P = cyl.positions, keep: number[] = [];
+  for (let t = 0; t < cyl.indices.length / 3; t++) {
+    const zs = [0, 1, 2].map((k) => P[3 * cyl.indices[3 * t + k] + 2]);
+    if (!zs.every((z) => Math.abs(Math.abs(z) - 3) < 1e-4)) keep.push(cyl.indices[3 * t], cyl.indices[3 * t + 1], cyl.indices[3 * t + 2]);
+  }
+  const tube: IndexedMesh = { positions: P, indices: Uint32Array.from(keep) };
+  expect(looksLikeDie(tube)).toBe(false);
+  const die = closeOpenDie(tube)!;
+  expect(die).not.toBeNull();
+  expect(looksLikeDie(die)).toBe(true);
+  expect(validateForPrint(toManifold(die)).ok).toBe(true);
+  // a big open arch is not taken for one
+  expect(closeOpenDie(synthArch({ arch: 'lower' }))).toBeNull();
 });

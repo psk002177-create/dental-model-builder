@@ -254,11 +254,12 @@ export function outerLoop(m: IndexedMesh): Uint32Array | null {
  * A loop counts as a hole when it is shorter than maxRatio × the outer edge. Each hole is closed by concentric
  * rings relaxed into a smooth patch, wound to match the surrounding triangles.
  */
-export function fillHoles(m: IndexedMesh, opts: { maxRatio?: number } = {}): { mesh: IndexedMesh; filled: number } {
+export function fillHoles(m: IndexedMesh, opts: { maxRatio?: number; all?: boolean } = {}): { mesh: IndexedMesh; filled: number } {
   const maxRatio = opts.maxRatio ?? 0.3;
   const P = m.positions;
   const loops = boundaryLoops(m).map((l) => ({ l, len: loopLengthMm(P, l) })).sort((a, b) => b.len - a.len);
-  const holes = loops.slice(1).filter((h) => h.len < maxRatio * loops[0].len);
+  // all: close the outer edge too (a small open piece made whole)
+  const holes = opts.all ? loops : loops.slice(1).filter((h) => h.len < maxRatio * loops[0].len);
   if (!holes.length) return { mesh: m, filled: 0 };
   const pos: number[] = Array.from(P);
   const idx: number[] = Array.from(m.indices);

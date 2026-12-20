@@ -400,14 +400,20 @@ const load: Step = {
       const parts = await c.backend.call('splitComponents', cleaned);
       const main = parts[0];
       const dies: IndexedMesh[] = [];
-      for (const p of parts.slice(1)) if (await c.backend.call('looksLikeDie', p)) dies.push(p);
-      // a file that is itself one closed tooth-sized piece is a die
-      if (!dies.length && parts.length === 1 && await c.backend.call('looksLikeDie', main)) {
-        c.state.files.push({ name: f.name, mesh: main, role: 'die' });
-        continue;
+      const asDie = new Map<IndexedMesh, IndexedMesh>();
+      for (const p of parts.slice(1)) {
+        if (await c.backend.call('looksLikeDie', p)) { dies.push(p); asDie.set(p, p); continue; }
+        // an abutment exported open (screw hole, bottom): capped and used as a die
+        const closed = p.indices.length < 0.3 * main.indices.length ? await c.backend.call('closeOpenDie', p) : null;
+        if (closed) { dies.push(closed); asDie.set(p, closed); }
+      }
+      // a file that is itself one tooth-sized piece (closed, or an open abutment) is a die
+      if (!dies.length && parts.length === 1) {
+        const die = await c.backend.call('looksLikeDie', main) ? main : await c.backend.call('closeOpenDie', main);
+        if (die) { c.state.files.push({ name: f.name, mesh: die, role: 'die' }); continue; }
       }
       // other small loose bits (scan debris) are dropped: keep pieces ≥ 2% of the scan
-      const keep = parts.filter((p, i) => i === 0 || (!dies.includes(p) && p.indices.length >= 0.02 * main.indices.length));
+      const keep = parts.filter((p, i) => i === 0 || (!asDie.has(p) && p.indices.length >= 0.02 * main.indices.length));
       let scan = keep.length === 1 ? main : await c.backend.call('cleanMesh', mergeMeshes(keep), {});
       // gaps the scanner missed inside the scan are closed right away; the outer edge stays open
       const { mesh, filled } = await c.backend.call('fillHoles', scan, {});
