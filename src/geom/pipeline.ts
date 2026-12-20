@@ -96,7 +96,7 @@ export async function buildModels(upper: IndexedMesh | null, lower: IndexedMesh 
       if (d.arch !== arch) continue;
       if (d.removable) {
         const up: Vec3 = arch === 'lower' ? p.frame.z : [-p.frame.z[0], -p.frame.z[1], -p.frame.z[2]];
-        const parts = removableDie(d.mesh, src[arch]!, up, p.ditch ?? DEFAULT_DITCH);
+        const parts = removableDie(d.mesh, src[arch]!, up, p.ditch ?? DEFAULT_DITCH, solids[arch]!);
         if (parts) {
           let piece: Manifold;
           try { piece = toManifold(parts.top).add(toManifold(parts.post)); } catch { throw new Error(`${name(arch)} 지대치 파일이 닫혀 있지 않아 분리형 다이를 만들 수 없습니다`); }

@@ -9,10 +9,10 @@ export const SAW = { postMm: 8, taper: 0.85, clearanceMm: 0.1, wallMm: 2 };
  * A die that lifts out of the model. Cut just below the ditch floor (where the die meets the gum, less the ditch
  * depth and 0.5mm); below the cut it becomes a tapered post with one flat side so it cannot turn. The model gets a
  * socket shaped like the post (plus clearance), wide enough above the cut for the die, and a solid sleeve around
- * the socket so it stays closed inside the hollow model.
+ * the socket, standing on the model's bottom, so the socket is closed inside the hollow model.
  * top + post = the die piece; socket = taken out of the model; sleeve = added to the model (keep it inside the solid).
  */
-export function removableDie(die: IndexedMesh, scan: IndexedMesh, up: Vec3, ditch: DitchParams):
+export function removableDie(die: IndexedMesh, scan: IndexedMesh, up: Vec3, ditch: DitchParams, model?: IndexedMesh):
   { top: IndexedMesh; post: IndexedMesh; socket: IndexedMesh; sleeve: IndexedMesh; axis: Vec3 } | null {
   const f = dieProfile(die, scan, up, ditch.widthMm);
   if (!f) return null;
@@ -33,13 +33,23 @@ export function removableDie(die: IndexedMesh, scan: IndexedMesh, up: Vec3, ditc
     const c = Math.cos(((k + 0.5) / K) * 2 * Math.PI - Math.PI);
     return c > 0 ? Math.min(r, d / c) : r;
   });
-  const { postMm: L, taper: t, clearanceMm: cl, wallMm: w } = SAW;
+  const { taper: t, clearanceMm: cl, wallMm: w } = SAW;
+  // the model's bottom along the die axis: the sleeve stands on it as a closed column, and the post stops
+  // short of it so the socket keeps a solid floor (the die rests there and can't drop through)
+  let floorH = -Infinity;
+  if (model) {
+    floorH = Infinity;
+    const P = model.positions, z = f.z;
+    for (let i = 0; i < P.length; i += 3) floorH = Math.min(floorH, P[i] * z[0] + P[i + 1] * z[1] + P[i + 2] * z[2]);
+  }
+  const L = Math.max(3, Math.min(SAW.postMm, cut - 0.3 - w - floorH));
   const add = (a: Float64Array, x: number, m = 1) => a.map((r) => r * m + x);
   const post = axialPrism(f, add(rFlat, 0, t), cut - L, rFlat, cut + 0.02);
   const sockLow = toManifold(axialPrism(f, add(rFlat, cl, t), cut - L - 0.3, add(rFlat, cl), cut + 0.01));
   const sockUp = toManifold(axialPrism(f, add(rFull, cl), cut, add(rFull, cl), gMax + 5));
   const socket = fromManifold(sockLow.add(sockUp));
-  const sleeve = axialPrism(f, add(rFlat, cl + w, t), cut - L - 0.3 - w, add(rFlat, cl + w), cut - 0.3);
+  const sleeveBot = Number.isFinite(floorH) ? Math.min(floorH - 0.5, cut - L - 0.3 - w) : cut - L - 0.3 - w;
+  const sleeve = axialPrism(f, add(rFlat, cl + w, t), sleeveBot, add(rFlat, cl + w), cut - 0.3);
   const n = f.z;
   const top = fromManifold(toManifold(die).trimByPlane(n, cut));
   return { top, post, socket, sleeve, axis: f.z };
