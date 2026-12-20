@@ -1098,22 +1098,11 @@ const exportStep: Step = {
       b.onclick = () => c.run(async () => save(c, s.pose ? await posed(c, { die: p }) : p.mesh, label));
       out.append(b);
     });
-    if (s.result) {
-      // everything on one Saturn 3 Ultra plate, in one file
-      const all = el('button', { 'data-act': 'download-plate' }, S.export.plate);
-      all.onclick = () => c.run(async () => {
-        const items = [...presentArches(s).filter((a) => s.result![a]).map((a) => posed(c, { arch: a })), ...(s.result!.dies ?? []).map((d) => posed(c, { die: d }))];
-        const { mesh, fits } = await c.backend.call('layoutPlate', await Promise.all(items), SATURN3_ULTRA);
-        await save(c, mesh, S.export.plateName);
-        c.setStatus(fits ? S.export.plateOk : S.export.plateTooBig);
-      });
-      out.append(all);
-    }
-    const cases = c.cases?.() ?? [];
-    if (cases.length > 1) {
+    const cases = c.cases?.() ?? [{ name: '', state: s }];
+    if (cases.length) {
       // every patient's finished models on one plate
       const ready = cases.filter((k) => k.state.result);
-      const every = el('button', { 'data-act': 'download-plate-all' }, S.export.plateAll(ready.length, cases.length)) as HTMLButtonElement;
+      const every = el('button', { 'data-act': 'download-plate-all' }, cases.length > 1 ? S.export.plateAll(ready.length, cases.length) : S.export.plate) as HTMLButtonElement;
       every.disabled = !ready.length;
       every.onclick = () => c.run(async () => {
         const items: Promise<IndexedMesh>[] = [];
@@ -1123,7 +1112,7 @@ const exportStep: Step = {
           items.push(...presentArches(k.state).filter((a) => r[a]).map((a) => posed(kc, { arch: a })), ...(r.dies ?? []).map((d) => posed(kc, { die: d })));
         }
         const { mesh, fits } = await c.backend.call('layoutPlate', await Promise.all(items), SATURN3_ULTRA);
-        await save({ ...c, caseName: undefined }, mesh, S.export.plateAllName);
+        await save({ ...c, caseName: cases.length > 1 ? undefined : c.caseName }, mesh, cases.length > 1 ? S.export.plateAllName : S.export.plateName);
         c.setStatus(fits ? S.export.plateOk : S.export.plateTooBig);
       });
       out.append(every);

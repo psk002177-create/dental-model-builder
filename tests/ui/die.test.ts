@@ -111,7 +111,9 @@ it('export saves CHITUBOX-ready files, and can put every piece on one plate', as
   root.querySelector<HTMLButtonElement>('button[data-act="download"]')!.click();
   await app.whenIdle();
   expect(calls).toContain('printPose');
-  root.querySelector<HTMLButtonElement>('button[data-act="download-plate"]')!.click();
+  // one plate button only: the per-case one is gone, the every-case one works for a single case too
+  expect(root.querySelector('button[data-act="download-plate"]')).toBeNull();
+  root.querySelector<HTMLButtonElement>('button[data-act="download-plate-all"]')!.click();
   await app.whenIdle();
   expect(calls).toContain('layoutPlate');
   expect(app.state.error).toBeNull();

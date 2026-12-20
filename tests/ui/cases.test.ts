@@ -23,7 +23,8 @@ it('files of different patients become separate cases, each with its own tab and
   await app.whenIdle();
   expect(app.state.files.map((f) => f.name)).toEqual(['나환자 15.stl']);
   expect(app.state.files[0].role).toBe('upper');
-  expect(app.step).toBe(0);
+  // 다음 moves the other case along, never past the step the open case is on (occlusion does not apply to one arch)
+  expect(app.step).toBeLessThanOrEqual(stepA);
   root.querySelector<HTMLButtonElement>('button[data-case="0"]')!.click();
   await app.whenIdle();
   expect(app.step).toBe(stepA);
@@ -38,3 +39,14 @@ it('files of one patient loaded later join that patient\'s case', async () => {
   expect(app.cases.length).toBe(1);
   expect(app.state.files.length).toBe(2);
 }, 120000);
+
+it('going on to the export builds every case, so all of them can go on one plate', async () => {
+  const root = document.createElement('div'); document.body.appendChild(root);
+  const app = createApp(root, { backend: new InlineBackend() });
+  await app.addFiles([file('가환자 36.stl', 'lower'), file('나환자 46.stl', 'lower')]);
+  await app.whenIdle();
+  while (app.step < 4) await app.next();
+  await app.whenIdle();
+  expect(app.cases.map((c) => c.step)).toEqual([4, 4]);
+  expect(root.querySelector('button[data-act="download-plate-all"]')!.textContent).toContain('2/2');
+}, 600000);

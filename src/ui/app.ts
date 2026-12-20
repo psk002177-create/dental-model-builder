@@ -219,6 +219,48 @@ export function createApp(root: HTMLElement, deps: AppDeps) {
     await busy;
     if (i <= step) { if (i !== step) await goto(i); return; }
     while (step < i && STEPS[step].canNext(ctx) && !state.error) await goto(neighbour(1));
+    await bringOthers();
+  }
+
+  /** Going forward: every other case that is behind walks along to the same step, stopping where it can't continue. */
+  async function forward() {
+    await goto(neighbour(1));
+    await bringOthers();
+  }
+  async function bringOthers() {
+    await busy;
+    const target = step;
+    const behind = cases.map((k, i) => i).filter((i) => i !== cur && cases[i].step < target && cases[i].state.files.length);
+    if (!behind.length) return;
+    const home = { cur, state, step };
+    await ctx.run(async () => {
+      try {
+        for (const i of behind) {
+          cur = i; state = cases[i].state; step = cases[i].step;
+          state.error = null;
+          viewport.clearAll?.();
+          home.state.status = `${S.cases.catchUp(cases[i].name)}`;
+          status.textContent = home.state.status;
+          try {
+            if (STEPS[step].enter) await STEPS[step].enter!(ctx);
+            while (step < target && neighbour(1) <= target && STEPS[step].canNext(ctx) && !state.error) {
+              STEPS[step].leave?.(ctx);
+              step = neighbour(1);
+              if (STEPS[step].enter) await STEPS[step].enter!(ctx);
+            }
+            STEPS[step].leave?.(ctx);
+          } catch (e) {
+            state.error = { message: (e as Error).message, problems: [] };
+          }
+          cases[i].step = step;
+        }
+      } finally {
+        cur = home.cur; state = home.state; step = home.step;
+        state.status = '';
+        viewport.clearAll?.();
+      }
+      if (STEPS[step].enter) await STEPS[step].enter!(ctx);
+    });
   }
 
   /** The next / previous step, passing over steps that do not apply (e.g. occlusion with one arch or when skipped). */
@@ -244,7 +286,7 @@ export function createApp(root: HTMLElement, deps: AppDeps) {
   });
 
   prevBtn.onclick = () => goto(neighbour(-1));
-  nextBtn.onclick = () => goto(neighbour(1));
+  nextBtn.onclick = () => forward();
   view.dataset.viewport = '1';
   render();
 
@@ -252,7 +294,7 @@ export function createApp(root: HTMLElement, deps: AppDeps) {
     get step() { return step; },
     get state() { return state; },
     viewEl: view,
-    next: () => goto(neighbour(1)),
+    next: () => forward(),
     prev: () => goto(neighbour(-1)),
     addFiles: (files: { name: string; buffer: ArrayBuffer }[]) => ctx.run(() => addFiles(files)),
     get cases() { return cases.map((k, i) => ({ name: k.name, step: i === cur ? step : k.step })); },
