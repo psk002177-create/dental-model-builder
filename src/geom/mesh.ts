@@ -126,20 +126,36 @@ export function boundaryLoops(m: IndexedMesh): Uint32Array[] {
   for (let t = 0; t < I.length / 3; t++) for (let k = 0; k < 3; k++) {
     directed.add(I[3 * t + k] * 0x100000000 + I[3 * t + (k + 1) % 3]);
   }
-  // boundary half-edge a->b exists where b->a doesn't
-  const next = new Map<number, number>();
+  // boundary half-edge a->b exists where b->a doesn't; a vertex where the edge touches itself (bow-tie) has several
+  const out = new Map<number, number[]>();
   for (const key of directed) {
     const a = Math.floor(key / 0x100000000), b = key % 0x100000000;
-    if (!directed.has(b * 0x100000000 + a)) next.set(a, b);
+    if (!directed.has(b * 0x100000000 + a)) { const l = out.get(a); if (l) l.push(b); else out.set(a, [b]); }
   }
+  // walk the boundary edges; whenever the walk comes back to a vertex already on it, that stretch is one closed loop
   const loops: Uint32Array[] = [];
-  const used = new Set<number>();
-  for (const start of next.keys()) {
-    if (used.has(start)) continue;
-    const loop: number[] = [];
-    let v = start;
-    while (!used.has(v) && next.has(v)) { used.add(v); loop.push(v); v = next.get(v)!; }
-    if (v === start && loop.length >= 3) loops.push(new Uint32Array(loop));
+  for (const start of out.keys()) {
+    while (out.get(start)!.length) {
+      const path: number[] = [start], at = new Map<number, number>([[start, 0]]);
+      let v = start;
+      for (;;) {
+        const nx = out.get(v);
+        if (!nx || !nx.length) break; // open end (should not happen on a proper mesh)
+        const u = nx.pop()!;
+        const k = at.get(u);
+        if (k !== undefined) {
+          const loop = path.splice(k);
+          for (const w of loop) at.delete(w);
+          if (loop.length >= 3) loops.push(new Uint32Array(loop));
+          if (!path.length) break;
+          v = path[path.length - 1];
+          // u is still the vertex the walk is at: put it back on the path end
+          path.push(u); at.set(u, path.length - 1); v = u;
+          continue;
+        }
+        path.push(u); at.set(u, path.length - 1); v = u;
+      }
+    }
   }
   return loops.sort((a, b) => b.length - a.length);
 }

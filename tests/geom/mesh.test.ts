@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { boundaryLoops, cleanMesh, triCount, vertexAdjacency, type IndexedMesh } from '../../src/geom/mesh';
 import { synthArch } from '../fixtures/synth';
+import { autoTrimLine } from '../../src/geom/trim';
 
 function withJunk(m: IndexedMesh): IndexedMesh {
   const nv = m.positions.length / 3;
@@ -33,4 +34,25 @@ describe('mesh utils', () => {
     const adj = vertexAdjacency(m);
     for (let i = 0; i < L.length; i++) expect(adj[L[i]]).toContain(L[(i + 1) % L.length]);
   });
+});
+
+it('boundary loops: two pieces touching at one corner (bow-tie) still give both loops', () => {
+  // two triangles sharing only vertex 0
+  const m = { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, -1, 0, 0, 0, -1, 0]), indices: new Uint32Array([0, 1, 2, 0, 3, 4]) };
+  const loops = boundaryLoops(m);
+  expect(loops.length).toBe(2);
+  expect(loops.every((l) => l.length === 3)).toBe(true);
+});
+
+it('auto trim line works on a strip whose edge touches itself at a corner', () => {
+  // a 6x3 grid with one corner-touching notch: removing two diagonal cells leaves a bow-tie on the edge
+  const n = 7, pos: number[] = [], idx: number[] = [];
+  for (let j = 0; j < 4; j++) for (let i = 0; i < n; i++) pos.push(i * 2, j * 2, 0);
+  for (let j = 0; j < 3; j++) for (let i = 0; i < n - 1; i++) {
+    if (j === 0 && i === 2) continue; // notch cells meeting at one corner with the cell above-right removed
+    if (j === 1 && i === 3) continue;
+    const a = j * n + i; idx.push(a, a + 1, a + n + 1, a, a + n + 1, a + n);
+  }
+  const m = { positions: Float32Array.from(pos), indices: Uint32Array.from(idx) };
+  expect(() => autoTrimLine(m, 0.5)).not.toThrow();
 });
