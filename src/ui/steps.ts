@@ -187,32 +187,74 @@ function numberField(label: string, value: number, step: number, min: number, ma
 }
 
 // ---------- 자르기 (load step) ----------
-/** The scan being cut: the outline drawn on screen and the camera it was drawn with. */
-let cutting: { f: LoadedFile; pts: [number, number][]; drawing: boolean; view: number[] | null } | null = null;
+/** The scan being cut: what is drawn on screen and the camera it was drawn with.
+ * line = a straight line through the whole view, then a click on the side to throw away; lasso = a drawn outline. */
+type Pt = [number, number];
+let cutting: { f: LoadedFile; mode: 'line' | 'lasso'; pts: Pt[]; drawing: boolean; view: number[] | null } | null = null;
+let cutMode: 'line' | 'lasso' = 'line';
+let sideClick: Pt | null = null;
 const cutUndo = new WeakMap<LoadedFile, IndexedMesh[]>();
+
+/** A line drawn and waiting for the click that picks the side to cut away. */
+const lineReady = () => !!cutting && cutting.mode === 'line' && cutting.pts.length === 2 && !cutting.drawing && !!cutting.view;
+
+/** The two ends of the drawn line pushed far out, so it runs across the whole view. */
+function longLine(a: Pt, b: Pt, far = 50): [Pt, Pt, Pt] {
+  const l = Math.hypot(b[0] - a[0], b[1] - a[1]), d: Pt = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+  return [[a[0] - d[0] * far, a[1] - d[1] * far], [b[0] + d[0] * far, b[1] + d[1] * far], d];
+}
+
+/** The half of the screen on the side of `p` from the line a–b, as a polygon. */
+export function halfPlane(a: Pt, b: Pt, p: Pt, far = 50): Pt[] {
+  const [a2, b2, d] = longLine(a, b, far);
+  let n: Pt = [-d[1], d[0]];
+  if ((p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1] < 0) n = [-n[0], -n[1]];
+  return [a2, b2, [b2[0] + n[0] * far, b2[1] + n[1] * far], [a2[0] + n[0] * far, a2[1] + n[1] * far]];
+}
 
 function startCut(c: Ctx, f: LoadedFile) {
   stopCut(c);
-  cutting = { f, pts: [], drawing: false, view: null };
+  sideClick = null;
+  cutting = { f, mode: cutMode, pts: [], drawing: false, view: null };
   c.viewport.setMovable(null, null);
   c.viewport.interaction = {
     down: (_hit, ev) => {
       if (!cutting || !c.viewport.toScreen) return false;
-      cutting.pts = [c.viewport.toScreen(ev)];
+      const p = c.viewport.toScreen(ev);
+      // with a line drawn, a click picks the side that goes (a drag draws a new line instead)
+      if (lineReady()) { sideClick = p; return true; }
+      cutting.pts = [p];
       cutting.drawing = true;
       c.viewport.setLasso?.(cutting.pts);
       return true;
     },
     move: (_hit, ev) => {
-      if (!cutting?.drawing || !ev || !c.viewport.toScreen) return;
-      const p = c.viewport.toScreen(ev), q = cutting.pts[cutting.pts.length - 1];
+      if (!cutting || !ev || !c.viewport.toScreen) return;
+      const p = c.viewport.toScreen(ev);
+      if (sideClick) {
+        if (Math.hypot(p[0] - sideClick[0], p[1] - sideClick[1]) < 0.02) return;
+        cutting.pts = [sideClick]; cutting.drawing = true; cutting.view = null; sideClick = null;
+      }
+      if (!cutting.drawing) return;
+      const q = cutting.pts[cutting.pts.length - 1];
+      if (cutting.mode === 'line') { cutting.pts = [cutting.pts[0], p]; c.viewport.setLasso?.(cutting.pts); return; }
       if (Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.004) { cutting.pts.push(p); c.viewport.setLasso?.(cutting.pts); }
     },
     up: () => {
-      if (!cutting) return;
+      if (cutting && sideClick) {
+        const [a, b] = cutting.pts, side = halfPlane(a, b, sideClick);
+        sideClick = null;
+        void c.run(() => applyCut(c, 'remove', side));
+        return;
+      }
+      if (!cutting || !cutting.drawing) return;
       cutting.drawing = false;
       cutting.view = c.viewport.viewProj?.() ?? null;
-      if (cutting.pts.length < 3) { cutting.pts = []; c.viewport.setLasso?.(null); }
+      const [a, b] = cutting.pts;
+      if (cutting.mode === 'line') {
+        if (!b || Math.hypot(b[0] - a[0], b[1] - a[1]) < 0.02) { cutting.pts = []; c.viewport.setLasso?.(null); }
+        else { const [a2, b2] = longLine(a, b, 3); c.viewport.setLasso?.([a2, b2]); }
+      } else if (cutting.pts.length < 3) { cutting.pts = []; c.viewport.setLasso?.(null); }
       c.refresh();
     },
   };
@@ -227,28 +269,39 @@ function stopCut(c: Ctx) {
 }
 
 function cutBox(c: Ctx): HTMLElement {
-  const box = el('div', { class: 'cut-box' }, el('p', {}, S.load.cutHelp));
-  const ready = !!cutting && cutting.pts.length >= 3 && !cutting.drawing && !!cutting.view;
-  const act = (mode: 'remove' | 'keep', label: string) => {
-    const b = el('button', { 'data-act': `cut-${mode}` }, label) as HTMLButtonElement;
-    b.disabled = !ready;
-    b.onclick = () => void c.run(() => applyCut(c, mode));
-    return b;
-  };
-  const cancel = el('button', { 'data-act': 'cut-cancel' }, S.load.cutCancel);
+  const cur = cutting!;
+  const modes = el('div', { class: 'cut-modes' });
+  for (const m of ['line', 'lasso'] as const) {
+    const b = el('button', { 'data-act': `cut-mode-${m}`, class: cur.mode === m ? 'on' : '' }, m === 'line' ? S.load.cutLine : S.load.cutLasso);
+    b.onclick = () => { cutMode = m; cur.mode = m; cur.pts = []; cur.view = null; c.viewport.setLasso?.(null); c.refresh(); };
+    modes.append(b);
+  }
+  const help = cur.mode === 'line' ? (lineReady() ? S.load.cutPickSide : S.load.cutLineHelp) : S.load.cutHelp;
+  const box = el('div', { class: 'cut-box' }, modes, el('p', {}, help));
+  if (cur.mode === 'lasso') {
+    const ready = cur.pts.length >= 3 && !cur.drawing && !!cur.view;
+    const act = (mode: 'remove' | 'keep', label: string) => {
+      const b = el('button', { 'data-act': `cut-${mode}` }, label) as HTMLButtonElement;
+      b.disabled = !ready;
+      b.onclick = () => void c.run(() => applyCut(c, mode, cur.pts));
+      return b;
+    };
+    box.append(act('remove', S.load.cutRemove), act('keep', S.load.cutKeep));
+  }
+  const cancel = el('button', { 'data-act': 'cut-cancel' }, S.load.cutDone);
   cancel.onclick = () => { stopCut(c); c.refresh(); };
-  box.append(act('remove', S.load.cutRemove), act('keep', S.load.cutKeep), cancel);
+  box.append(cancel);
   return box;
 }
 
-async function applyCut(c: Ctx, mode: 'remove' | 'keep') {
-  if (!cutting?.view || cutting.pts.length < 3) return;
+async function applyCut(c: Ctx, mode: 'remove' | 'keep', outline: Pt[]) {
+  if (!cutting?.view || outline.length < 3) return;
   const s = c.state, f = cutting.f;
   const i = s.files.indexOf(f);
   const key = f.role && f.role !== 'die' ? f.role : `file-${i}`;
   const shift: Vec3 = s.layout?.[key] ?? [0, 0, 0];
   c.setStatus(S.load.cutting);
-  const out = await c.backend.call('cutMesh', f.mesh, cutting.view, shift, cutting.pts, mode);
+  const out = await c.backend.call('cutMesh', f.mesh, cutting.view, shift, outline, mode);
   if (!out) { c.setStatus(S.load.cutNothing); return; }
   // a hole cut inside the scan (e.g. a tooth taken out) is closed like the scanner's gaps; the outer edge stays open
   const { mesh } = await c.backend.call('fillHoles', out, { maxRatio: 0.9 });
