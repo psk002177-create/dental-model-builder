@@ -13,14 +13,14 @@ async function setup(files: ('upper' | 'lower')[] = ['upper', 'lower'], backend 
   return { root, app };
 }
 
-it('the base step holds the wall thickness and a preview; no tilt fields and no vents', async () => {
+it('the base step holds the wall thickness and a preview; no tilt fields; vents on by default', async () => {
   const { root, app } = await setup(['lower']);
   while (app.step < 3) await app.next();
   await app.whenIdle();
   expect(root.querySelector('input[data-field="wall"]')).not.toBeNull();
-  expect(root.querySelector('input[data-field="ventCount"]')).toBeNull();
+  expect(root.querySelector('input[data-act="vents"]')).not.toBeNull();
   expect(root.textContent).not.toContain('기울기');
-  expect(app.state.hollow.ventCount).toBe(0);
+  expect(app.state.hollow.ventCount).toBe(4); // resin drain notches at the floor (asked 2026-12-20)
   root.querySelector<HTMLButtonElement>('button[data-act="preview"]')!.click();
   await app.whenIdle();
   expect(app.state.result?.lower).toBeTruthy();

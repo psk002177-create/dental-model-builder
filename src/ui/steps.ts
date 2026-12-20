@@ -945,6 +945,11 @@ const base: Step = {
     // hollow (open bottom) is set here too
     out.append(el('h3', {}, S.hollow.title),
       numberField(S.hollow.wall, s.hollow.wall, 0.1, 1, 5, (v) => { s.hollow.wall = v; invalidate(c); c.refresh(); }, 'wall'));
+    const vb = el('input', { type: 'checkbox', 'data-act': 'vents' }) as HTMLInputElement;
+    vb.checked = s.hollow.ventCount > 0;
+    vb.onchange = () => { s.hollow.ventCount = vb.checked ? 4 : 0; invalidate(c); c.refresh(); };
+    out.append(el('label', { class: 'check' }, vb, el('span', {}, S.hollow.vents)));
+    if (s.hollow.ventCount > 0) out.append(numberField(S.hollow.ventDia, s.hollow.ventDia, 0.5, 1.5, 6, (v) => { s.hollow.ventDia = v; invalidate(c); c.refresh(); }, 'ventDia'));
     for (const a of presentArches(s)) {
       const t = s.trim[a];
       out.append(el('h3', {}, `${S.arch[a]} ${S.base.trim}`));

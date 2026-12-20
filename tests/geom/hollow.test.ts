@@ -49,14 +49,24 @@ describe('hollow', () => {
   it('bottom is open', async () => {
     const wasm = await getManifold();
     const m = toManifold(result).transform(Array.from(toFrame(frame).m) as any);
-    const polys = m.slice(-19.9).toPolygons();
+    // above the vent notches the wall is one closed ring around an open middle
+    const polys = m.slice(-19.9 + DEFAULT_HOLLOW.ventDia).toPolygons();
     expect(polys.length).toBe(2);
+    // at the floor the notches break the wall ring (that is where the resin runs out)
+    expect(m.slice(-19.9).toPolygons().length).toBeGreaterThan(2);
     void wasm;
   });
 
   it('vent holes exist', () => {
     const vents = ventPlacements(toManifold(solidMesh), frame, 'lower', DEFAULT_HOLLOW);
-    expect(vents.length).toBe(DEFAULT_HOLLOW.ventCount);
+    expect(vents.length).toBe(4);
+    // one through each side (front, back, both ends), down at the floor edge so the resin runs out
+    const dirs = new Set(vents.map((v) => v.axis.map((x) => Math.round(x)).join(',')));
+    expect(dirs.size).toBe(4);
+    const T = toFrame(frame);
+    let floor = Infinity;
+    for (let i = 0; i < solidMesh.positions.length; i += 3) floor = Math.min(floor, transformPoint(T, solidMesh.positions.subarray(i, i + 3))[2]);
+    for (const v of vents) expect(transformPoint(T, v.center)[2] - floor).toBeLessThan(DEFAULT_HOLLOW.ventDia / 2);
     const q = new SurfaceQuery(result);
     for (const v of vents) {
       const start = new Vector3(...v.center).addScaledVector(new Vector3(...v.axis), -10);

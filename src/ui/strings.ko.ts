@@ -88,7 +88,7 @@ export const S = {
     autoHeight: '자동으로 되돌리기',
     computing: '계산 중…',
   },
-  hollow: { title: '할로우 (속 비우기, 바닥 열림)', wall: '벽 두께(mm)', preview: '결과 미리보기' },
+  hollow: { title: '할로우 (속 비우기, 바닥 열림)', wall: '벽 두께(mm)', preview: '결과 미리보기', vents: '레진 빠짐 구멍 (바닥 테두리 앞·뒤·양 끝 4곳)', ventDia: '구멍 지름(mm)' },
   hinge: {
     pinDia: '핀 지름(mm)', holeClearance: '핀 구멍 여유(mm)', knuckleOD: '너클 바깥 지름(mm)', knuckleGap: '너클 사이 틈(mm)',
     offsetBehind: '최후방 치아 뒤 거리(mm)', axisHeight: '축 높이(교합평면 기준, mm)', armThickness: '받침 두께(mm)',
